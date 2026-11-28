@@ -36,14 +36,13 @@ The training set has exactly 217,474 rows per source.
    - Watch the disk: don't write several full-size copies of the data.
 
 ## Evaluation metric
-- **Lin's concordance correlation coefficient (CCC)**, normalised to 0–1, presumably averaged over valence and arousal:
+- **Lin's concordance correlation coefficient (CCC)**,  presumably averaged over valence and arousal:
 
   CCC = 2·cov(y, p) / (var(y) + var(p) + (mean(y) − mean(p))²)
 
-- I believe the normalisation is |CCC|. (CCC + 1) / 2 would rank sensible submissions the same way; under |CCC| a constant prediction scores 0. Under |CCC| an inverted prediction would also score well, so **always report the signed CCC**.
+
 - **CCC is Pearson correlation discounted for any mismatch in mean and spread.** Predictions must have the right average level and the right spread, not just the right order.
 - Measured on a 100-row English sample: the provided `nrc_V_mean` correlates +0.24 with the LLM valence, but its CCC is only +0.09, because its standard deviation is 0.046 against the LLM's 0.167. Rescaling it to the LLM's mean and spread recovers +0.24.
-- **Open question for the organisers:** may we set each output's mean and spread from the LLM labels' statistics? **Ask me before doing that.**
 
 ## What's provided
 **On my Mac, `~/Desktop/hackathon/drive-download-20261127T202534Z-1-001/`:**
