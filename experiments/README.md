@@ -151,3 +151,20 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 | + all three | 0.371 | 0.457 | 0.285 |
 
 **Verdict:** round 2 is saturated (+0.003 at best). Stage directions are too rare once the transcripts have been cleaned. Extended procedural patterns help uk_commons arousal a little (0.080 → 0.092). Treating condolences as positive or not makes no difference. The remaining errors aren't in easily named speech types: the next gains have to come from how words are scored (valence shifters, evidence-aware weighting).
+
+## Ablation of the best model (2026-11-28)
+
+`experiments/ablation.py`: remove one component at a time from the full model (N-flip + FT-3 + speech types incl. round 2). CCC against the LLM's test labels:
+
+| model | mean | valence | arousal | Δ valence | Δ arousal |
+|---|---|---|---|---|---|
+| full (N-flip + FT-3 + types) | 0.371 | 0.457 | 0.285 | | |
+| − FT-3 (no embedding model) | 0.352 | 0.423 | 0.281 | −0.034 | −0.004 |
+| − negation flip | 0.357 | 0.430 | 0.285 | −0.028 | 0.000 |
+| − speech types | 0.332 | 0.422 | 0.242 | −0.036 | −0.043 |
+| − provided features (FT-3 + types only) | 0.369 | **0.461** | 0.276 | +0.004 | −0.009 |
+| FT-3 only | 0.278 | 0.396 | 0.161 | −0.062 | −0.124 |
+| provided features only (N-flip) | 0.306 | 0.382 | 0.231 | −0.076 | −0.054 |
+
+- **The embedding model is one of the three big valence components** (−0.034 without it, about as much as negation or speech types). For arousal it adds almost nothing once speech types are in.
+- **A text-only model (FT-3 + types, none of the organisers' features) matches the full model:** valence 0.461, arousal 0.276. It's better for French (valence 0.50 vs 0.47) and us_congress, much worse for uk_commons (0.30 vs 0.38). It can score any typed sentence, so it's the natural **live-demo model** (`runs/fasttext/text_only_ft3_types.json`, `submissions/submission_text_only_ft3_types.csv`).
