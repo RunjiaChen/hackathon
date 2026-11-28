@@ -168,3 +168,35 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 
 - **The embedding model is one of the three big valence components** (−0.034 without it, about as much as negation or speech types). For arousal it adds almost nothing once speech types are in.
 - **A text-only model (FT-3 + types, none of the organisers' features) matches the full model:** valence 0.461, arousal 0.276. It's better for French (valence 0.50 vs 0.47) and us_congress, much worse for uk_commons (0.30 vs 0.38). It can score any typed sentence, so it's the natural **live-demo model** (`runs/fasttext/text_only_ft3_types.json`, `submissions/submission_text_only_ft3_types.csv`).
+
+## Nearest lexicon words instead of regression (2026-11-28)
+
+`experiments/knn_eval.py`: score a word by the mean NRC rating of its k nearest lexicon words in fastText space (cosine), instead of the Ridge mapping. Two pre-declared forms: per word then averaged over the speech (`knn3`, `knn5`), or nearest words to the whole-speech mean vector (`sknn3`, `sknn5`).
+
+| word scores | standalone mean / V / A | in best model mean / V / A |
+|---|---|---|
+| FT-3 (regression) | 0.278 / 0.396 / 0.161 | **0.368 / 0.455 / 0.282** |
+| knn5 (per word) | 0.286 / 0.374 / 0.197 | 0.366 / 0.443 / 0.290 |
+| knn3 (per word) | 0.251 / 0.357 / 0.145 | 0.358 / 0.439 / 0.278 |
+| sknn3 (speech vector) | 0.089 / 0.193 / −0.014 | 0.345 / 0.435 / 0.255 |
+| sknn5 (speech vector) | 0.096 / 0.190 / 0.002 | 0.342 / 0.429 / 0.256 |
+
+- **k = 5 beats k = 3:** more neighbours smooth out look-alike matches ("brexit" → "inflectionless").
+- **The speech-vector form is nearly useless:** the mean vector is dominated by common words.
+- **Per-word knn5 roughly ties the regression** (valence −0.012, arousal +0.008).
+
+## word2vec instead of fastText (2026-11-28)
+
+`experiments/w2v_eval.py`: gensim Word2Vec trained on the same corpora with the same settings (skip-gram, 100 dims, window 5, min_count 5, 5 epochs), the same Ridge mapping to NRC v2.1, and the same best model with `w2v` in place of `ft3`.
+- word2vec has no word pieces, so words seen < 5 times get no vector and are skipped (the median speech still has 100% of its tokens covered).
+- The mapping is fitted on lexicon words with a vector (en 19,531; fr 7,894). Held-out r: en V 0.58 / A 0.35; fr V 0.50 / A 0.41.
+
+| word vectors | standalone mean / V / A | in best model mean / V / A |
+|---|---|---|
+| fastText | 0.278 / 0.396 / 0.161 | 0.368 / 0.455 / 0.282 |
+| **word2vec** | **0.386 / 0.427 / 0.345** | **0.389 / 0.464 / 0.314** |
+
+- **word2vec is clearly better, standalone and inside the best model.** The biggest change is arousal, especially us_congress (standalone 0.06 → 0.32).
+- A likely reason: fastText builds every vector partly from letter pieces, which mixes spelling similarity into meaning ("shameful" near "blameful"). Rare and unseen words also get noisy piece-based scores. word2vec vectors are purely about context, and it simply skips rare words.
+- **Caveat:** arousal against the LLM is an unreliable guide (fastText-only scored 0.16 offline but 0.37 on the leaderboard). Only a submission says how much of this is real.
+- Probe files: `runs/fasttext/submissions/submission_w2v_best.csv` (best model with word2vec) and `submission_w2v_alone.csv`.
