@@ -407,3 +407,27 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 - **Item-rest correlation rewards redundancy, not usefulness.** The six NRC/ctx lexicon features are computed from the same matched words, so they agree with each other and get about 80% of the valence weight. nrc_V_mean_neg alone reaches r = 0.88.
 - **The independent signals look unreliable and get pushed to near zero:** speech types (0.04–0.17), cue words (0.08–0.22), questions (r = −0.21, dropped). Yet those are what carried the leaderboard gains.
 - **Implication:** equal ±1 weights work *because* they give independent kinds of evidence a fair vote. The direction worth testing is the opposite of reliability weighting: **equal weight per evidence group** (scheme 2), which gives the redundant lexicon cluster *less* say.
+
+## Equal weight per evidence group (scheme 2), 2026-11-28
+
+`experiments/group_balance_eval.py`. Same S3 features and signs, but each evidence *group* gets equal total weight (split equally inside the group) instead of each *feature* getting ±1.
+
+| scheme | valence weight shares | arousal weight shares |
+|---|---|---|
+| S3 (per feature) | lexicon 38%, word2vec 8%, cue words 31%, types 23% | lexicon 33%, word2vec 7%, cue 20%, form 27%, types 13% |
+| SB1 (per group) | 25% each | 20% each |
+| SB2 (word2vec merged into lexicon) | lexicon 28%, w2v 6%, cue 33%, types 33% | lexicon 21%, w2v 4%, cue 25%, form 25%, types 25% |
+
+| candidate | mean | V CCC | V Pearson | A CCC | A Pearson |
+|---|---|---|---|---|---|
+| S3 (current best) | 0.411 | 0.489 | 0.503 | 0.332 | 0.562 |
+| **SB1 equal per group** | **0.458** | **0.535** | **0.549** | **0.382** | **0.646** |
+| SB2 word2vec in lexicon | 0.433 | 0.503 | 0.516 | 0.363 | 0.617 |
+
+- **SB1 is the largest offline gain since the speech types** (+0.047 mean), on both targets and in every source.
+- **Most of it comes from giving word2vec its own vote:** 25% of valence weight and 20% of arousal, up from 8% and 7%. SB2, which folds word2vec back into the lexicon group, keeps only about half the gain.
+- **Caveats:**
+  - The LLM proxy has overstated recent valence gains.
+  - Probe A (fastText arousal at 50%) hurt on the leaderboard. SB1 is a milder, principled rebalance (20%), not a single-feature push.
+  - Only a submission can confirm it.
+- Probe file: `runs/fasttext/submissions/submission_s3_sb1.csv`.
