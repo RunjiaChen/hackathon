@@ -28,17 +28,17 @@ Speeches come from four sources:
    - the raw speech text;
    - the **NRC VAD lexicon**: human-rated valence, arousal and dominance scores per English word, from the National Research Council Canada.
 5. **The organisers say this is "not an NLP task"** (not a natural-language-processing problem). Read it as: the language processing has been done for us in the provided features, and the job is to build a sensible score from them.
-6. **Machine and cluster rules:**
-   - **Never load the big CSVs whole on my Mac** (it crashes): stream them in chunks, or read headers and first rows only.
-   - On the Slurm cluster, downloads and installs go **only** in `CPU`-partition jobs, never on GPU nodes or the login node.
-   - Don't touch my running labelling jobs (names starting `va-` or `vt-`).
+6. **Everything runs locally on my Mac** (16 GB RAM, 12 cores, only ~29 GB free disk). There is no cluster or remote machine.
+   - **Never load the big CSVs whole** (it crashes the Mac): stream them with `pd.read_csv(..., chunksize=...)`, read only the columns you need (`usecols`), or read headers and first rows.
+   - Convert once, in chunks, to parquet with float32 columns, and read column subsets from then on.
+   - Watch the disk: don't write several full-size copies of the data.
 
 ## Evaluation metric
 - **Lin's concordance correlation coefficient (CCC)**, normalised to 0–1, presumably averaged over valence and arousal:
 
   CCC = 2·cov(y, p) / (var(y) + var(p) + (mean(y) − mean(p))²)
 
-- I believe the normalisation is |CCC|, but (CCC + 1) / 2 would rank submissions the same; a constant prediction scores 0 under the first and 0.5 under the second.
+- I believe the normalisation is |CCC|
 - **CCC is Pearson correlation discounted for any mismatch in mean and spread.** Predictions must have the right average level and the right spread, not just the right order.
 - Measured on a 100-row English sample: the provided `nrc_V_mean` correlates +0.24 with the LLM valence, but its CCC is only +0.09, because its standard deviation is 0.046 against the LLM's 0.167.
 
@@ -63,15 +63,22 @@ Speeches come from four sources:
   - `ctx_*`, 28: NRC in context, such as negation scope and intensifier scope;
   - `glove_mean_*`, 50: the average GloVe word vector.
 - **Missing from the files:** the dictionary also describes word and character TF-IDF + SVD features (64 columns each).
-- **Translation step:** per the dictionary, the NRC, GloVe and TF-IDF features were computed on an **English translation** (`text_en`) of each speech, which is **not** provided. NRC features fall back to 0.5 when no word matches.
+- **French speeches stay in French in `clean_text`; the organisers translated them to English internally, but didn't give us the translation.** Verified from the dictionary and the data:
+  - Surface features (family A) and `native_*` (F) are computed on the original-language text.
+  - `nrc_*` (B), `ctx_*` (H), `glove_mean_*` (D) and `en_*` (G) are computed on an English translation, `text_en`, which isn't provided.
+  - All 100 French sample rows have non-zero `en_*` cues, and French NRC word coverage is ~70%, like English.
+
+  Consequences:
+  - For French rows you **cannot recompute** the provided NRC features from `clean_text`.
+  - Any lexicon feature you build yourself for French needs a French lexicon. NRC distributes machine translations of its lexicons into many languages; check whether French is included.
+  - Machine-translating French yourself would need a pretrained model, which isn't allowed.
+- NRC features fall back to 0.5 when no word matches.
 - **No overlap:** **0% of test texts appear verbatim in the training set**; the organisers split by text.
 
-**On the cluster** (`ssh telecom`, working directory `~/hackathon`):
-- `data/` links to the same raw files.
-- `.venv/` has pandas, pyarrow, scipy and vLLM; scikit-learn is not installed.
-- `out/labels_train.csv`: the LLM labels for 869,895 training rows. Columns `text`, `valence_rationale`, `valence`, `arousal_rationale`, `arousal`, `id`.
-- `out/labels_test.csv` and `out/submission_llm.csv`: the LLM labels for the test set, due ~14:30 on 2026-11-28. **Evaluation only.**
-- Slurm limits: at most 4 running jobs per user, 36 h each. The `CPU` partition has internet access.
+**Full LLM labels** (evaluation only), in `~/Desktop/hackathon/llm_labels/` once I've copied them over. If that folder doesn't exist yet, use `eval_data/` and tell me.
+- `labels_train.csv` (~545 MB): one row per training id, 869,895 rows. Columns `text`, `valence_rationale`, `valence`, `arousal_rationale`, `arousal`, `id`. Stream it with `usecols=["id", "valence", "arousal"]`; never load the text columns whole.
+- `labels_test.csv`: the same for the test set.
+- `submission_llm.csv`: the LLM's test labels in submission format (leaderboard probe B).
 
 **Already prepared:**
 - `~/Desktop/hackathon/hackathon/eval_data/train_labeled_{en,fr}.csv`: 100 English and 100 French training rows, with all provided columns plus `llm_valence`, `llm_arousal` and their rationales. Good for reading; too small to rank close candidates (a correlation on 100 rows is roughly ±0.1 noisy).
@@ -96,11 +103,11 @@ Speeches come from four sources:
   - most words, function words included, sit near 0.5, so plain means barely vary; the emotional words carry the signal;
   - the lexicon has no context, so negations ("not good") and intensifiers ("very bad") are invisible to it;
   - it scores topic rather than tone ("war", "cancer" and "tax" are negative words in neutral speeches);
-  - for French it comes via translation, which is noisier;
+  - for French, the provided NRC features come from the organisers' machine translation, which is noisier;
   - arousal shows more in form (exclamations, stage directions such as "(Applaudissements)", "(Exclamations)", "[Interruption]") than in words.
 
 ## What I want from you, in order
-1. **Get the NRC VAD lexicon** (download in a CPU job if on the cluster, or on the Mac). Identify the version, and verify it by recomputing `nrc_V_mean` / `nrc_A_mean` exactly for some English training rows from `clean_text`. Report the match rate and the tokenisation that reproduces it.
+1. **Get the NRC VAD lexicon** (download it to the Mac). Identify the version, and verify it by recomputing `nrc_V_mean` / `nrc_A_mean` exactly for some English training rows from `clean_text`. Report the match rate and the tokenisation that reproduces it.
 2. **Build a small, pre-declared set of candidate scorers** (write the list down before scoring any). For example:
    - (a) raw `nrc_*_mean`;
    - (b) emotional-word-weighted lexicon means;
@@ -110,10 +117,10 @@ Speeches come from four sources:
 
    Each candidate is a fixed formula, not fitted to LLM labels. It must expose `predict(df) -> (valence, arousal)` and, if text-only, `predict_text(text, source)` for the demo.
 3. **Handle scale explicitly**, since CCC punishes a wrong mean or spread. Propose how to set each output's mean and spread without fitting to LLM labels, and **ask me before using the LLM labels' mean/sd** for that: I still need to confirm with the organisers whether that's allowed.
-4. **Evaluate every candidate the same way:** CCC (signed), normalised score, Pearson, mean bias and sd ratio, per target and per source. Use the full LLM labels on the cluster, not only the 200-row sample.
+4. **Evaluate every candidate the same way:** CCC (signed), normalised score, Pearson, mean bias and sd ratio, per target and per source. Use the full LLM labels in `~/Desktop/hackathon/llm_labels/`, not only the 200-row sample.
 5. **Prepare leaderboard probe files**, but don't submit anything. I submit.
    - Probe A: a lexicon candidate.
-   - Probe B: `out/submission_llm.csv`.
+   - Probe B: `~/Desktop/hackathon/llm_labels/submission_llm.csv`.
 
    Their comparison says whether the real target is lexicon-like or tone-like. Also tell me what the all-zeros template would reveal about the normalisation.
 6. **Write a short report** (markdown, in `~/Desktop/hackathon/hackathon/`). One section per step; state what was measured versus guessed; give the decisions with reasons.
