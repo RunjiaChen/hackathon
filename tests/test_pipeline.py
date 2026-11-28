@@ -72,7 +72,7 @@ def test_scorer_perfect_and_long_names(df):
     pred = df[["id", "valence", "arousal"]].rename(columns={
         "valence": "valence_chunks_weighted_mean", "arousal": "arousal_chunks_weighted_mean"})
     r = Scorer().score(pred, truth)
-    assert r.score == pytest.approx(0.0, abs=1e-12)
+    assert r.score == pytest.approx(1.0)
     assert set(r.by_group) == {"source", "length"}
     assert r.by_group["source"]["n"].sum() == len(df)
 
@@ -83,9 +83,22 @@ def test_scorer_known_value_and_missing():
     pred = pd.DataFrame({"id": [1, 2, 3], "valence": [0.1, 0.9, 0.5], "arousal": [0.5, 0.5, 0.8]})
     r = Scorer().score(pred, truth)
     assert r.n == 3 and r.n_missing == 1
-    v = np.sqrt((0.01 + 0.01 + 0) / 3)
-    a = np.sqrt((0 + 0 + 0.09) / 3)
-    assert r.score == pytest.approx((v + a) / 2)
+    assert r.overall["valence"]["rmse"] == pytest.approx(np.sqrt((0.01 + 0.01 + 0) / 3))
+    y, p = np.array([0.0, 1.0, 0.5]), np.array([0.1, 0.9, 0.5])
+    expected_v = 2 * np.cov(y, p, bias=True)[0, 1] / (y.var() + p.var() + (y.mean() - p.mean()) ** 2)
+    assert r.overall["valence"]["ccc"] == pytest.approx(expected_v)
+    assert r.overall["arousal"]["ccc"] == pytest.approx(0.0)      # truth constant -> cov 0
+    assert r.score == pytest.approx(((expected_v + 1) / 2 + 0.5) / 2)
+
+
+def test_ccc_penalises_shift_and_scale():
+    from vapred.evaluation import ccc
+    rng = np.random.default_rng(0)
+    y = rng.random(1000)
+    assert ccc(y, y) == pytest.approx(1.0)
+    assert ccc(y, y + 0.3) < 0.7                    # same correlation, shifted
+    assert ccc(y, 0.5 + 0.3 * (y - 0.5)) < 0.7      # same correlation, shrunk toward the mean
+    assert ccc(y, np.full_like(y, 0.5)) == 0.0
 
 
 def test_scorer_rejects_bad_predictions():
@@ -99,7 +112,7 @@ def test_scorer_rejects_bad_predictions():
 def test_scorer_reads_csv_files(df, tmp_path):
     df[["id", "valence", "arousal"]].to_csv(tmp_path / "p.csv", index=False)
     df[["id", "valence", "arousal"]].to_csv(tmp_path / "t.csv", index=False)
-    assert Scorer().score(tmp_path / "p.csv", tmp_path / "t.csv").score == pytest.approx(0)
+    assert Scorer().score(tmp_path / "p.csv", tmp_path / "t.csv").score == pytest.approx(1)
 
 
 # ------------------------------------------------------------------------------------ folds
@@ -115,7 +128,7 @@ def test_predictor_beats_mean_and_clips(df):
     ridge = cross_validate(ridge_all, df, verbose=False)
     truth = df[["id", "valence", "arousal"]]
     s_mean, s_ridge = Scorer().score(mean, truth).score, Scorer().score(ridge, truth).score
-    assert s_ridge < 0.6 * s_mean
+    assert s_mean == pytest.approx(0.5, abs=0.02) and s_ridge > 0.8
     assert len(ridge) == len(df) and ridge["id"].is_unique
     assert ridge[["valence", "arousal"]].min().min() >= 0
     assert ridge[["valence", "arousal"]].max().max() <= 1
@@ -153,7 +166,7 @@ def test_mean_and_stacking_ensembles(df):
     oofs = [cross_validate(f, df, verbose=False) for f in (ridge_all, tfidf)]
     singles = [Scorer().score(o, truth).score for o in oofs]
     stacked = Scorer().score(cv_combiner(oofs, truth), truth).score
-    assert stacked <= min(singles) * 1.02
+    assert stacked >= max(singles) - 0.01
 
     ens = StackingEnsemble([ridge_all(), tfidf()]).fit_combiner(oofs, truth).fit(df)
     assert ens.predict(df).shape == (len(df), 3)

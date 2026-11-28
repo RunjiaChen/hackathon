@@ -5,7 +5,7 @@
 ```python
 from vapred import Scorer
 report = Scorer().score("runs/p0_ridge/oof.csv", "data/train_truth.csv")
-print(report.score)       # one number, lower is better
+print(report.score)       # one number in [0, 1], higher is better
 print(report.summary())   # the same number plus breakdowns
 ```
 ```bash
@@ -23,19 +23,29 @@ Folds are **not** part of scoring. They belong to *making* a prediction file wor
 
 ## What the score is
 
-**Headline score = mean of the valence RMSE and the arousal RMSE.** RMSE is root mean squared error, on the 0–1 scale; lower is better.
+**Headline score = mean normalised CCC of valence and arousal; higher is better.** This is the competition metric (confirmed by the organisers, 2026-11-28).
 
-We don't know the leaderboard's metric. RMSE is the most common choice for this kind of task and it punishes large misses. If the organisers say otherwise, change one line in `Scorer.score`.
+CCC is Lin's concordance correlation coefficient:
 
-Per target, the report also gives:
+  CCC = 2·cov(y, p) / (var(y) + var(p) + (mean(y) − mean(p))²)
+
+It's computed over the whole file, with population variances. It ranges over [−1, 1]; normalised = (CCC + 1) / 2, so **a constant prediction scores 0.5**. The (CCC + 1) / 2 form is my assumption about "normalised to 0–1". Rankings don't depend on it, but if the organisers clip at 0 instead, change `ccc_norm` in `vapred/evaluation.py`.
+
+**What CCC rewards (this matters a lot):**
+- CCC = Pearson correlation × a penalty for **mean shift** and **spread mismatch**. CCC equals Pearson only when the predictions have the same mean and standard deviation as the target.
+- So a model that ranks speeches well but predicts everything near 0.5 scores badly. On `eval_data/` (English): raw `nrc_V_mean` has Pearson +0.24 against the LLM but CCC only +0.09, because its sd is 0.046 vs the LLM's 0.167. Rescaled to the LLM's mean and sd, the CCC becomes +0.24.
+- Regression fitted by least squares *shrinks* predictions toward the mean (sd = ρ·sd_target), which gives CCC = 2ρ²/(1+ρ²) instead of ρ. **Always rescale predictions to the target's mean and sd**; it's free CCC.
+- Without labels, the target's mean and sd are unknown. See `docs/BRIEF.md` for ways to estimate them.
+
+Per target, the report gives:
 
 | metric | why it's there |
 |---|---|
-| RMSE | the headline |
-| MAE (mean absolute error) | less sensitive to a few big misses; if MAE improves but RMSE doesn't, you're fixing small errors and still missing big ones |
-| Pearson correlation | does the model *rank* speeches right, regardless of scale? A model can have good correlation but a bad RMSE if it is miscalibrated |
-| R² | share of the label variance explained (0 = no better than predicting the mean) |
-| bias | mean of (prediction − truth); a non-zero bias is free to fix with a constant shift |
+| CCC (and `ccc_norm`) | the headline |
+| Pearson | the CCC you'd get with perfect mean and sd; the gap between Pearson and CCC is what calibration can win back |
+| bias | mean of (prediction − truth); a shift CCC punishes |
+| sd_ratio | sd(prediction) / sd(truth); 1 is ideal for CCC, below 1 means predictions are too timid |
+| RMSE, MAE, R² | error-based views, kept for reference |
 
 The report also breaks the error down by:
 - **source** (assemblee, senat, uk_commons, us_congress): French and English behave differently, and the overall number can hide a model that's good on one language and bad on the other.
@@ -57,7 +67,7 @@ Within each source, distinct texts are shuffled and dealt round-robin, so each f
 
 **How folds are used:**
 - `run_cv.py <name>`: 5 fits, each leaving one fold out. The left-out predictions stitch into `oof.csv`, one prediction per training row from a model that never saw it. That's the honest score, and the input for stacking.
-- `run_cv.py <name> --folds 0`: one fit, scored on fold 0 only (~174k rows). With that many rows, the noise in the score is well under ±0.001 RMSE, so one fold is enough to compare models while iterating. Run all 5 only for models you'll stack or report.
+- `run_cv.py <name> --folds 0`: one fit, scored on fold 0 only (~174k rows). With that many rows, the noise in the score is well under ±0.001, so one fold is enough to compare models while iterating. Run all 5 only for models you'll stack or report.
 - `run_cv.py <name> --sample 100000`: same, on ~100k rows, for quick iteration.
 
 ## The three numbers that matter, and which file gives each

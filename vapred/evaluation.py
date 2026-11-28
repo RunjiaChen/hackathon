@@ -32,22 +32,45 @@ def _normalise_target_names(df: pd.DataFrame) -> pd.DataFrame:
     return df.rename(columns={c: back[c] for c in df.columns if c in back})
 
 
+def ccc(y: np.ndarray, p: np.ndarray) -> float:
+    """Lin's concordance correlation coefficient, in [-1, 1].
+
+    2 cov(y, p) / (var(y) + var(p) + (mean(y) - mean(p))^2), with population (1/n) moments.
+    Equals Pearson only when p has the same mean and spread as y; any shift or scale mismatch
+    lowers it. A constant prediction scores 0.
+    """
+    y, p = np.asarray(y, float), np.asarray(p, float)
+    my, mp = y.mean(), p.mean()
+    cov = ((y - my) * (p - mp)).mean()
+    denom = y.var() + p.var() + (my - mp) ** 2
+    return float(2 * cov / denom) if denom > 0 else float("nan")
+
+
+def ccc_norm(y, p) -> float:
+    """CCC mapped from [-1, 1] to [0, 1] as (CCC + 1) / 2 (assumed form of the competition's
+    "normalised to 0-1"). A constant prediction scores 0.5."""
+    return (ccc(y, p) + 1) / 2
+
+
 def _metrics(y: np.ndarray, p: np.ndarray) -> dict:
     err = p - y
     sst = ((y - y.mean()) ** 2).sum()
     pearson = float(np.corrcoef(y, p)[0, 1]) if y.std() > 0 and p.std() > 0 else float("nan")
     return {
+        "ccc": ccc(y, p),
+        "ccc_norm": ccc_norm(y, p),
         "rmse": float(np.sqrt((err ** 2).mean())),
         "mae": float(np.abs(err).mean()),
         "pearson": pearson,
         "r2": float(1 - (err ** 2).sum() / sst) if sst > 0 else float("nan"),
         "bias": float(err.mean()),          # mean(pred - true): systematic over/under-prediction
+        "sd_ratio": float(p.std() / y.std()) if y.std() > 0 else float("nan"),  # 1 = same spread
     }
 
 
 @dataclass
 class ScoreReport:
-    """Result of `Scorer.score`. `score` is the headline number: lower is better."""
+    """Result of `Scorer.score`. `score` = mean normalised CCC of valence and arousal: higher is better."""
     score: float
     overall: dict                                   # target -> metrics
     by_group: dict = field(default_factory=dict)    # group column -> DataFrame
@@ -55,7 +78,7 @@ class ScoreReport:
     n_missing: int = 0
 
     def summary(self) -> str:
-        lines = [f"score (mean RMSE of valence and arousal) = {self.score:.4f}   n = {self.n:,}"]
+        lines = [f"score (mean normalised CCC of valence and arousal, higher is better) = {self.score:.4f}   n = {self.n:,}"]
         if self.n_missing:
             lines.append(f"WARNING: {self.n_missing:,} truth ids have no prediction (excluded)")
         lines.append(pd.DataFrame(self.overall).T.round(4).to_string())
@@ -114,7 +137,7 @@ class Scorer:
                 p = np.clip(p, 0, 1)
                 m[t] = p
             overall[t] = _metrics(m[f"{t}_true"].to_numpy(float), p)
-        score = float(np.mean([overall[t]["rmse"] for t in TARGETS]))
+        score = float(np.mean([overall[t]["ccc_norm"] for t in TARGETS]))
 
         by_group = {}
         if "length" in self.group_by and "n_words" in extra:
@@ -131,7 +154,8 @@ class Scorer:
             r = {"n": len(d)}
             for t in TARGETS:
                 mt = _metrics(d[f"{t}_true"].to_numpy(float), d[t].to_numpy(float))
-                r[f"{t}_rmse"], r[f"{t}_pearson"], r[f"{t}_bias"] = mt["rmse"], mt["pearson"], mt["bias"]
+                for k in ("ccc", "pearson", "bias", "sd_ratio"):
+                    r[f"{t}_{k}"] = mt[k]
             rows[g] = r
         return pd.DataFrame(rows).T.rename_axis(col)
 
@@ -182,7 +206,7 @@ def append_leaderboard(path: str | Path, name: str, report: ScoreReport, **extra
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"name": name, "score": report.score, "n": report.n,
-           **{f"{t}_{k}": report.overall[t][k] for t in TARGETS for k in ("rmse", "pearson", "bias")},
+           **{f"{t}_{k}": report.overall[t][k] for t in TARGETS for k in ("ccc", "pearson", "bias", "sd_ratio", "rmse")},
            **extra, "time": time.strftime("%Y-%m-%d %H:%M")}
     pd.DataFrame([row]).to_csv(path, mode="a", header=not path.exists(), index=False)
 

@@ -3,7 +3,8 @@
 Predicts valence and arousal for French and English parliamentary speeches with a non-LLM model. There are no training labels. The LLM labels may be used **for evaluation only**, not for training (see `docs/STRATEGY.md`).
 
 - `docs/DESIGN.md`: requirements, building blocks, model ladder, NRC lexicon notes
-- `docs/STRATEGY.md`: **read first.** LLM labels are evaluation-only, so what "training" means here, the Kaggle precedent, the first two leaderboard probes
+- `docs/BRIEF.md`: **one-page summary**: goals, constraints, data, CCC metric, exploration paths
+- `docs/STRATEGY.md`: LLM labels are evaluation-only, so what "training" means here, the Kaggle precedent, the first two leaderboard probes
 - `docs/EVALUATION.md`: how scoring, folds and metrics work, and what the score can't tell you
 - `eval_data/`: 100 English + 100 French training rows with LLM labels, for inspection
 - `../LABELING_NOTES.md`: how the LLM labels were produced
