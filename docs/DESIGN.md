@@ -4,12 +4,13 @@
 
 - **Task:** predict `valence_chunks_weighted_mean` and `arousal_chunks_weighted_mean` (both 0–1) for 372,812 test speeches. Output in the `y_test_zero.csv` format: `id` plus those two columns.
 - **Data:** French (assemblee, senat) and English (uk_commons, us_congress) parliamentary speeches.
-- **No real labels.** The targets are LLM labels: Ministral 3 14B rated every training speech, giving 869,895 rows or 701,324 distinct texts. See `../LABELING_NOTES.md`. The model's job is to reproduce the LLM.
+- **No real labels, and the LLM labels may NOT be used for training** (clarified 2026-11-28; this replaces the earlier understanding). Ministral 3 14B rated every training speech (869,895 rows, see `../LABELING_NOTES.md`), but those labels are **for evaluation only**. See `docs/STRATEGY.md` for what "training" means under this rule.
 - **Rules:**
   - The final model must not be an LLM, and must run in a **live demo**.
   - No outside pretrained models.
   - Allowed inputs: the organisers' features, `clean_text`, and the NRC VAD lexicon.
-- **LLM test labels** exist for measuring the LLM only. Never train or tune on them.
+- **The organisers say this is "not an NLP task".**
+- **Consequence for the code below:** `Predictor.fit(df, Y)` still exists, but for the final model Y must not be LLM labels. The `p0_*`/`p1_*` registry entries that fit on LLM labels are useful only as a *reference*: an upper bound on how far a feature set can go. They are not submissions.
 - **Phases:**
   - Phase 0: provided features only.
   - Phase 1: own features.
