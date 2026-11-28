@@ -289,3 +289,21 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 - **The valence reaction model hurts; not adopted.**
 - **The arousal reaction feature gains +0.017 offline,** all in us_congress (French arousal drops). Since the model mainly learned source differences, and LLM arousal is a weak guide, treat this as unconfirmed. Probe file: `runs/fasttext/submissions/submission_reaction_s3_plus_react_a.csv`.
 - **Overall:** the recorded reactions don't give a usable speech-level training signal for tone.
+
+## GloVe → VAD with the organisers' NRC averages as teacher (provided features only, 2026-11-28)
+
+`experiments/glove_teacher_eval.py`. Prompted by the organisers' hint that about 0.6 is reachable from the provided features alone. Idea: if the target is a length-weighted mean of chunk scores from a scorer that's linear in GloVe vectors, the target is roughly linear in the provided `glove_mean_*`. Ridge regression from the 50 GloVe columns to the speech's NRC average (valence negation-corrected; arousal plain), fitted on 757,892 training speeches with ≥ 3 NRC matches.
+
+- **How well GloVe reproduces the NRC averages,** on held-out training speeches: valence r = 0.69 (R² 0.48), arousal r = 0.59 (R² 0.34).
+- **Its natural scale is very narrow:** valence mean 0.56, sd 0.036; arousal mean 0.46, sd 0.033.
+
+| candidate | V CCC | V Pearson | A CCC | A Pearson |
+|---|---|---|---|---|
+| G1 GloVe projection, natural scale | 0.092 | 0.277 | 0.023 | 0.113 |
+| G2 GloVe projection, usual scale | 0.278 | 0.285 | 0.111 | 0.174 |
+| **S3 (current best)** | **0.489** | **0.503** | **0.332** | **0.562** |
+| G3 S3 + GloVe projection | 0.482 | 0.497 | 0.325 | 0.549 |
+
+**Verdict: no gain.**
+- The GloVe projection mostly re-creates the NRC lexicon averages, and those rank poorly (on the leaderboard, `nrc_A_mean` alone scored 0.13 arousal).
+- So the organisers' 0.6 isn't explained by a label-free GloVe → NRC mapping. A learned weighting of the 214 provided features is the most plausible route to 0.6, and learning weights needs speech-level labels.
