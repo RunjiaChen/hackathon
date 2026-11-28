@@ -200,3 +200,24 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 - A likely reason: fastText builds every vector partly from letter pieces, which mixes spelling similarity into meaning ("shameful" near "blameful"). Rare and unseen words also get noisy piece-based scores. word2vec vectors are purely about context, and it simply skips rare words.
 - **Caveat:** arousal against the LLM is an unreliable guide (fastText-only scored 0.16 offline but 0.37 on the leaderboard). Only a submission says how much of this is real.
 - Probe files: `runs/fasttext/submissions/submission_w2v_best.csv` (best model with word2vec) and `submission_w2v_alone.csv`.
+
+## Short texts: evidence weighting + short-exclamation flag (2026-11-28)
+
+`experiments/short_text_eval.py`. Base = leaderboard best (N-flip + word2vec + 4 types, 0.44 / 0.41). Pre-declared:
+- **S1 evidence weighting:** every lexicon-based input (NRC, ctx and word2vec scores) is shrunk toward its training mean by n/(n+5), with n = NRC-matched words (word count for word2vec). Form features and speech types are untouched.
+- **S2:** a flag for ≤ 6 words containing "!" (7.9% of test speeches) → arousal +1.
+- **S3:** both.
+
+| candidate | mean | valence | arousal | V 1–5 words | V 151+ words | A 1–5 words | A 151+ words |
+|---|---|---|---|---|---|---|---|
+| base (word2vec best) | 0.389 | 0.464 | 0.314 | 0.583 | 0.513 | 0.230 | 0.275 |
+| S1 evidence weighting | 0.404 | 0.489 | 0.318 | 0.618 | 0.575 | 0.220 | 0.290 |
+| S2 short-exclamation flag | 0.397 | 0.464 | 0.329 | 0.583 | 0.513 | 0.278 | 0.278 |
+| **S3 = S1 + S2** | **0.411** | **0.489** | **0.332** | 0.618 | 0.575 | 0.280 | 0.293 |
+
+- **S1's biggest valence gain is on *long* speeches** (151+ words: 0.513 → 0.575), not only short ones. Short texts had extreme lexicon values that inflated each feature's spread, which shrank everyone else's signal after standardisation. Damping them gives long speeches back their weight. That also means the gain isn't just the LLM's "keep short reactions moderate" bias.
+- **S2 lifts arousal on short texts** (1–5 words: 0.230 → 0.278).
+- **Still to check on the leaderboard:** the other session's whole-score shrinkage gained offline and lost on the leaderboard. S1 differs (lexicon inputs only, form features keep full weight), but only a submission settles it.
+- Probe file: `runs/fasttext/submissions/submission_w2v_short_s3.csv` (also `_s1`, `_s2`).
+
+**Disagreement CSV:** `runs/disagreements_w2v_best.csv` (git-ignored: it contains test text and LLM labels). The 500 distinct texts with the largest rank gap between the leaderboard-best model and the LLM, for each of: valence too high, valence too low, arousal too high, arousal too low. Columns: raw text, our and LLM scores, rank gaps, LLM rationales, and the S3 predictions for comparison.
