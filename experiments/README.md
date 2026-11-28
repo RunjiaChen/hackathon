@@ -431,3 +431,27 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
   - Probe A (fastText arousal at 50%) hurt on the leaderboard. SB1 is a milder, principled rebalance (20%), not a single-feature push.
   - Only a submission can confirm it.
 - Probe file: `runs/fasttext/submissions/submission_s3_sb1.csv`.
+
+## Transfer from EmoBank (human-rated sentences), 2026-11-28
+
+`experiments/emobank_eval.py`. EmoBank: 10,062 English sentences rated 1–5 for valence/arousal/dominance by humans (CC-BY-SA 4.0), stored outside the repo in `~/Desktop/hackathon/emobank/`. **Rules caveat:** external labelled data isn't among the allowed inputs the user listed, so confirm with the organisers before submitting a model that uses it.
+
+- **(a) Explainable Ridge** on features recomputed with the organisers' definitions (NRC v2.1 statistics, ctx_*, punctuation densities, log length) plus our word2vec scores. The parliament side uses the organisers' columns; each domain is standardised with its own statistics.
+  - EmoBank test: V r = 0.51, A r = 0.35.
+  - Largest weights: V: nrc_V_mean +, w2v_V +; A: exclamation density +, nrc_A_mean +.
+- **(b) Two-layer CNN** on our frozen English word2vec vectors: conv(64, k3) → conv(64, k3) → max-pool → 2 outputs; early-stopped on EmoBank dev. EmoBank test: V r = 0.56, A r = 0.35.
+  - English only: French speeches get a neutral value.
+  - A first run had a bug (texts with no known word gave −1e4 after max-pooling, so training diverged). It's fixed.
+
+| candidate (CCC vs LLM) | mean | V | A | V English | A English |
+|---|---|---|---|---|---|
+| EmoBank Ridge alone | 0.417 | 0.465 | 0.369 | 0.423 | 0.232 |
+| EmoBank CNN alone (English only) | 0.286 | 0.322 | 0.251 | 0.480 | 0.444 |
+| SB1 (no EmoBank) | 0.458 | 0.535 | 0.382 | 0.519 | 0.270 |
+| SB1 + EmoBank Ridge group | 0.459 | 0.526 | 0.391 | 0.502 | 0.260 |
+| **SB1 + EmoBank CNN group** | **0.469** | **0.536** | **0.402** | **0.561** | **0.373** |
+
+- **The CNN transfers real valence signal to English speeches.** Its correlation with the LLM is the same with or without speech length removed (0.49 vs 0.485).
+- **English arousal improves most** (SB1 0.270 → 0.373), but part of it is length. CNN arousal correlates 0.59 with log length (max-pooling over longer texts gives higher outputs), the same length habit as the LLM (0.73). After removing length from both, CNN vs LLM is still r = 0.41.
+- **The explainable Ridge adds nothing on top of SB1.**
+- Probe file: `runs/fasttext/submissions/submission_sb1_plus_emobank_cnn_group.csv` (and `submission_s3_sb1.csv` without EmoBank).
