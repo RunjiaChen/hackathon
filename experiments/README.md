@@ -103,3 +103,31 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 | − topic (lexicon) | 0.329 | 0.411 | 0.247 | 0.399 |
 
 **Verdict:** policy topic adds no valence information beyond the words themselves; every topic variant lowers valence. The one possible gain, +0.01 arousal from "+ topic (corpus)", is within what LLM arousal can't be trusted to measure, and is likely length in disguise. Topic features are **not** adopted. Speech *type* (tribute, condolence, procedural, interjection, question) is a more promising "context" signal than policy topic.
+
+## Speech type as a signal (2026-11-28)
+
+`experiments/speech_type_eval.py` flags four speech types with fixed text patterns (French for assemblee/senat, English for the others). Each type's direction comes from its meaning, never from fitting:
+- **tribute:** hommage, félicit…, condoléances / pay tribute, congratulat…, passed away, birthday…; valence +1.
+- **approval interjection** (≤ 6 words): très bien, bravo, exactement / hear hear, well said; valence +1.
+- **protest interjection** (≤ 6 words): non, faux, honte, scandale, n'importe quoi / no, shame, rubbish; valence −1, arousal +1.
+- **procedural line** (≤ 40 words): la parole est à, avis de la commission, (dé)favorable / I yield, unanimous consent, I move; valence set to neutral, arousal −1.
+
+**Coverage (test):** tribute 3.5% (us_congress 8%), approval 2.6% (French only), protest 0.6%, procedural 18.5% (assemblee 21%, senat 25%, us_congress 26%, uk_commons 1%).
+
+**Diagnostic, best model per type** (mean percentile error, + = we rank too high): tributes −0.10 valence (we under-rate praise); approval interjections −0.08 valence; procedural lines +0.16 arousal (we call them more heated than the LLM).
+
+| candidate (each added to N-flip + FT-3) | mean CCC | valence | arousal | V us_congress | V assemblee |
+|---|---|---|---|---|---|
+| best (N-flip + FT-3) | 0.332 | 0.422 | 0.242 | 0.366 | 0.445 |
+| + tribute | 0.340 | 0.438 | 0.242 | 0.420 | 0.446 |
+| + interjections | 0.339 | 0.434 | 0.244 | 0.366 | 0.468 |
+| + procedural ⚠ | 0.353 | 0.425 | 0.280 | 0.422 | 0.444 |
+| **+ tribute + interjections** | 0.347 | **0.450** | 0.244 | 0.420 | 0.469 |
+| + all four ⚠ | **0.368** | 0.455 | 0.282 | 0.473 | 0.470 |
+
+**Reading it:**
+- **Tribute and interjection types give real valence gains** (+0.028 combined), aimed at exactly what the diagnosis found: praise under-rated in us_congress, and French approval/protest interjections.
+- **⚠ Procedural gains are suspect.** The LLM's prompt itself ordered "procedural lines are neutral and calm", so the LLM rewards this rule whatever the real target is. The other session's similar change (formal address as calm) didn't move the leaderboard.
+- **Interjections are also where the LLM is biased** (its prompt tried to keep short reactions moderate). Confirm on the leaderboard.
+
+**Probe plan:** submit `submission_type_tribute_interjections.csv` first (valence change only). Then `submission_type_all_four.csv`, to test whether the procedural rule holds for the real target.
