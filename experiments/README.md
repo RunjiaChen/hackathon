@@ -221,3 +221,21 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 - Probe file: `runs/fasttext/submissions/submission_w2v_short_s3.csv` (also `_s1`, `_s2`).
 
 **Disagreement CSV:** `runs/disagreements_w2v_best.csv` (git-ignored: it contains test text and LLM labels). The 500 distinct texts with the largest rank gap between the leaderboard-best model and the LLM, for each of: valence too high, valence too low, arousal too high, arousal too low. Columns: raw text, our and LLM scores, rank gaps, LLM rationales, and the S3 predictions for comparison.
+
+## Phrase tokens + continued word2vec training (2026-11-28)
+
+`experiments/w2v_phrases_eval.py`. Load the existing word2vec models, add phrase tokens to the vocabulary (`build_vocab(update=True)`), and train 3 more epochs on a phrased copy of the training corpus. Continued training is quick: 1–2 minutes per language.
+- **shifter phrases:** a negation/stance word joined to the next content word ("not good" → `not_good`, "contre le racisme" → `contre_racisme`); pairs seen ≥ 5 times. That's 8,283 English and 5,861 French phrases.
+- **generic phrases:** gensim `Phrases` (min_count 20, threshold 10): 9,732 English, 7,817 French; mostly names and collocations.
+
+**At word level, the shifter phrases behave as hoped:** `not_good` V 0.43 vs `good` 0.72; `pas_bon` 0.38 vs `bon` 0.62; `pas_acceptable` 0.33. That's moved toward neutral/negative, though not fully reversed.
+
+| word scores | standalone mean / V / A | in S3 (current best) mean / V / A |
+|---|---|---|
+| word2vec (current) | **0.386** / 0.427 / **0.345** | **0.411** / 0.489 / **0.332** |
+| + shifter phrases (continued) | 0.368 / 0.432 / 0.304 | 0.408 / 0.490 / 0.326 |
+| + generic phrases (continued) | 0.349 / 0.419 / 0.280 | 0.408 / 0.492 / 0.323 |
+
+**Verdict: no gain; not adopted.**
+- Inside S3, valence is flat (+0.001 to +0.003). Negation is already handled by the N-flip correction, and a joined phrase moves a speech's average only slightly.
+- Arousal drops a little, and standalone scores get worse. The extra training epochs shift every vector, not just the new phrases.
