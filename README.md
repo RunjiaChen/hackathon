@@ -1,85 +1,74 @@
 # vapred: valence and arousal of parliamentary speeches
 
-Predicts valence and arousal for French and English parliamentary speeches with a non-LLM model. There are no training labels. The LLM labels may be used **for evaluation only**, not for training (see `docs/STRATEGY.md`).
+Predicts valence and arousal for French and English parliamentary speeches with a non-LLM model. There are no training labels; the LLM labels may be used **for evaluation only**.
 
-- `docs/DESIGN.md`: requirements, building blocks, model ladder, NRC lexicon notes
-- `docs/AGENT_PROMPT.md`: self-contained brief to start a fresh agent on the unsupervised approach
-- `docs/BRIEF.md`: **one-page summary**: goals, constraints, data, CCC metric, exploration paths
-- `docs/STRATEGY.md`: LLM labels are evaluation-only, so what "training" means here, the Kaggle precedent, the first two leaderboard probes
-- `docs/EVALUATION.md`: how scoring, folds and metrics work, and what the score can't tell you
-- `eval_data/`: 100 English + 100 French training rows with LLM labels, for inspection
-- `../LABELING_NOTES.md`: how the LLM labels were produced
+Current scope: **Phase 0A**, the provided features combined by a fixed formula, with no learning from labels. One model serves both languages.
 
-## Layout
+## Code
 
 ```
-vapred/            the library
-  columns.py       target names, feature families (by column prefix)
-  data.py          load prepared parquet (optionally a sample)
-  features.py      FeatureSet: ProvidedFeatures, OneHot, TfidfText, FeatureUnion
-  models.py        Model: MeanModel, RidgeModel, MLPModel, LGBM
-  predictor.py     Predictor (features + model), GroupedPredictor, to_submission
-  ensemble.py      MeanEnsemble, StackingEnsemble, cv_combiner
-  evaluation.py    Scorer, make_folds, cross_validate
-  registry.py      named experiments (p0_*, p1_*)
-scripts/
-  prepare_data.py  raw CSVs + LLM labels -> data/*.parquet, truth CSVs, folds (run once, on the cluster)
-  run_cv.py        cross-validate one experiment -> runs/<name>/oof.csv, runs/leaderboard.csv
-  stack.py         score a stack of experiments from their OOF files
-  fit_predict.py   fit on all training rows, write runs/<name>/submission.csv + model.joblib
-  score.py         score any prediction CSV against any truth CSV
-tests/             synthetic-data tests: python -m pytest -q
+vapred/model.py      Model (interface) and FormulaModel (Phase 0A)
+vapred/evaluator.py  Evaluator: y_true vs y_pred -> mean CCC + diagnostics
+tests/               python -m pytest -q
+eval_data/           100 English + 100 French training rows with LLM labels (evaluation only)
+docs/AGENT_PROMPT.md brief for a fresh agent
 ```
 
-## Workflow
+`docs/BRIEF.md`, `STRATEGY.md`, `DESIGN.md` and `EVALUATION.md` describe the earlier, supervised pipeline. They're kept for their data facts, but their code references are out of date.
 
-Everything below runs on the cluster (`ssh telecom`, code in `~/hackathon/vapred-repo` or wherever you copy it). Don't run the data steps on the Mac: the training CSV is 2 GB.
-
-**1. One-off setup.** Add the modelling packages from a CPU job; downloads stay off GPU nodes:
-```bash
-sbatch -p CPU -c 2 --mem=8G -t 30 --wrap "cd ~/hackathon && uv pip install --python .venv/bin/python scikit-learn lightgbm joblib pytest"
-```
-
-**2. Prepare the data once**, after the test labelling finishes:
-```bash
-srun -p CPU -c 4 --mem=48G -t 60 ~/hackathon/.venv/bin/python scripts/prepare_data.py \
-  --x-train ~/hackathon/data/x_train_final.csv --labels ~/hackathon/out/labels_train.csv \
-  --x-test ~/hackathon/data/x_test_final.csv --test-labels ~/hackathon/out/labels_test.csv --out-dir data
-```
-
-**3. Climb the ladder:** quick single-fold runs first.
-```bash
-python scripts/run_cv.py p0_mean --folds 0
-python scripts/run_cv.py p0_ridge --folds 0
-python scripts/run_cv.py p0_lgbm --folds 0
-python scripts/run_cv.py p1_tfidf_word_ridge --folds 0
-column -s, -t runs/leaderboard.csv
-```
-
-**4. Full 5-fold runs for the finalists, then stack:**
-```bash
-python scripts/run_cv.py p0_lgbm
-python scripts/run_cv.py p1_tfidf_word_ridge
-python scripts/stack.py p0_lgbm p1_tfidf_word_ridge
-```
-
-**5. Fit on everything and write a submission:**
-```bash
-python scripts/fit_predict.py p1_tfidf_word_ridge
-```
-
-**Adding a model or feature:**
-- Subclass `FeatureSet` or `Model`: implement `fit` and `transform` (or `predict`).
-- Add one line to `vapred/registry.py`.
-- Run `run_cv.py` with the new name.
-
-## Live demo
+### Model
 
 ```python
-from vapred import Predictor
-p = Predictor.load("runs/p1_tfidf_word_ridge/model.joblib")
-p.predict_texts(["C'est scandaleux !", "I thank my hon. Friend for her kind words."],
-                source=["assemblee", "uk_commons"])
+class Model:
+    requires: list[str]                 # columns it reads
+    def train(self, X) -> Model         # optional; never sees labels
+    def predict(self, X) -> np.ndarray  # (n, 2): valence, arousal, each in [0, 1]
 ```
 
-Only text-only predictors (Phase 1) can score new text. Phase 0 predictors need the organisers' precomputed features, which don't exist for a new sentence, and `predict_texts` says so.
+`FormulaModel(weights, center=(0.5, 0.5), spread=(0.15, 0.15))`:
+1. **Standardise** each feature with its training mean and sd, clipped to ±3 sd.
+2. **Weighted sum** with hand-set signed weights, one dictionary per target (`DEFAULT_WEIGHTS` in `model.py`).
+3. **Output scale:** the sum's percentile among training rows, passed through the normal curve → `center + spread · z`, clipped to [0, 1].
+
+`train(X)` only measures feature means/sds and the distribution of the sum, so pass it the training features. `contributions(X, target)` shows each feature's share of a prediction (for the demo and sign checks). `save` / `load` write JSON.
+
+**About `center` and `spread`:** they set the output's mean and sd, which CCC punishes if wrong. The LLM labels' statistics may not be used, so they're fixed assumptions: neutral = 0.5 (the lexicon's midpoint), sd = 0.15. Change them only on evidence that doesn't come from the LLM labels, such as the leaderboard.
+
+### Evaluator
+
+```python
+report = Evaluator().evaluate(y_true, y_pred, groups=source)   # arrays (n, 2), same row order
+report.score    # mean CCC over valence and arousal
+print(report)   # per target: ccc, pearson, bias, sd_ratio; one row per group
+```
+
+Rows of `y_true` and `y_pred` must be in the same order: join by `id` before calling.
+
+## Usage
+
+```python
+import pandas as pd
+from vapred import FormulaModel, Evaluator
+
+RAW = "../drive-download-20261127T202534Z-1-001/x_train_final.csv"
+model = FormulaModel()
+X = pd.concat(pd.read_csv(RAW, usecols=model.requires + ["source"], chunksize=200_000))  # ~70 MB, streamed
+model.train(X)
+
+ev = pd.concat([pd.read_csv(f"eval_data/train_labeled_{l}.csv") for l in ("en", "fr")])
+print(Evaluator().evaluate(ev[["llm_valence", "llm_arousal"]].to_numpy(), model.predict(ev), groups=ev["source"]))
+```
+
+## First results (2026-11-28)
+
+Trained on all 869,896 training rows; scored against the LLM labels of the 200 `eval_data` rows. With 200 rows each CCC is roughly ±0.1 noisy, so L1 and L2 are not distinguishable.
+
+| candidate | mean CCC | valence CCC | arousal CCC | arousal Pearson | arousal bias |
+|---|---|---|---|---|---|
+| 0A-L0 `nrc_V_mean` / `nrc_A_mean` only | 0.195 | 0.281 | 0.108 | 0.174 | +0.18 |
+| 0A-L1 default features, weights ±1 | **0.306** | 0.326 | 0.286 | 0.462 | +0.19 |
+| 0A-L2 default hand weights | 0.290 | 0.319 | 0.260 | 0.432 | +0.19 |
+
+- Combining features roughly doubles arousal ordering (Pearson 0.17 → 0.46) over the lexicon mean alone.
+- **Arousal loses most of its CCC to the mean** (bias +0.19): the formula centres arousal at 0.5, while the LLM's labels average ~0.31. That gap can't be closed from the LLM labels under the rules. Whether the *real* target is centred lower is for the leaderboard to say.
+- uk_commons is the weakest source on both targets.
