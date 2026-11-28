@@ -329,3 +329,33 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 - **B2 is the strongest model so far that uses only the organisers' features at prediction time:** valence 0.448 vs N-flip's 0.382 against the LLM. So a *learned* weighting of the provided columns clearly beats hand-set ±1 weights, which is consistent with the organisers' 0.6 hint.
 - **But it adds nothing on top of S3:** it learned what S3's own views already know. Not adopted for S3.
 - Probe file if you want to check the provided-features-only potential on the leaderboard: `runs/fasttext/submissions/submission_cotrain_b2_alone.csv`. Expect valence around 0.41 (the LLM has overstated valence gains by roughly half), so below S3.
+
+## Non-linear word mappings and emotional-word weighting (2026-11-28)
+
+`experiments/w2v_weighting_eval.py`.
+- **(4) Mapping from word2vec vector to NRC score:** Ridge vs LightGBM vs MLP. Label-free selection rule: best correlation on 20% held-out NRC words.
+- **(3) Speech score:** weighted mean of word scores with weight = |score − 0.5| (W1) or its square (W2), vs the plain mean.
+
+**Held-out NRC word correlation:**
+
+| | en valence | en arousal | fr valence | fr arousal |
+|---|---|---|---|---|
+| Ridge (current) | 0.582 | 0.354 | 0.505 | 0.409 |
+| **LightGBM** | **0.643** | **0.397** | **0.554** | **0.451** |
+| MLP | 0.526 | 0.269 | 0.362 | 0.247 |
+
+**Speech level** (CCC vs LLM; "best" = LightGBM, chosen by the rule above):
+
+| mapping | weighting | standalone V / A | in S3 mean / V / A |
+|---|---|---|---|
+| **Ridge** | **plain (current)** | 0.428 / 0.346 | **0.411 / 0.490 / 0.332** |
+| Ridge | W1 | 0.401 / 0.354 | 0.410 / 0.488 / 0.332 |
+| Ridge | W2 | 0.393 / 0.344 | 0.407 / 0.485 / 0.329 |
+| LightGBM | plain | 0.409 / 0.183 | 0.388 / 0.474 / 0.302 |
+| LightGBM | W1 | 0.459 / 0.192 | 0.389 / 0.475 / 0.304 |
+| LightGBM | W2 | 0.456 / 0.193 | 0.390 / 0.474 / 0.305 |
+
+**Verdict: neither helps; current Ridge + plain mean stays.**
+- **Better word-level accuracy didn't carry over to speeches.** LightGBM predicts lexicon words better but makes S3 worse (especially arousal, 0.332 → 0.302). Most tokens in a speech aren't lexicon words. On those, trees extrapolate erratically, while Ridge's smooth linear map degrades gracefully.
+- **Emotional-word weighting changes nothing inside S3.** On its own it trades a little valence for a little arousal.
+- **Lesson:** judge word-score changes at speech level. Held-out lexicon accuracy alone is a misleading yardstick.
