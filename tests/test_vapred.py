@@ -180,3 +180,26 @@ def test_negation_save_load(sample, tmp_path):
     m2 = NegationFormulaModel.load(tmp_path / "n.json")
     assert m2.negation == "neutral"
     np.testing.assert_allclose(m2.predict(sample), m.predict(sample))
+
+
+# ------------------------------------------------------------------------- evidence shrinkage
+def test_evidence_shrinkage_pulls_thin_evidence_to_average(sample):
+    plain = NegationFormulaModel().train(sample)
+    shrunk = NegationFormulaModel(evidence_k=5.0).train(sample)
+    assert "nrc_hit_count_log" in shrunk.requires and "nrc_hit_count_log" not in plain.requires
+    n = np.expm1(sample["nrc_hit_count_log"])
+    thin = (n <= 2).to_numpy()
+    if thin.sum() < 20:
+        pytest.skip("too few thin-evidence rows in the sample")
+    # rows resting on <= 2 matched words end up closer to the centre than without shrinkage
+    d_plain = np.abs(plain.predict(sample)[thin, 0] - 0.5).mean()
+    d_shrunk = np.abs(shrunk.predict(sample)[thin, 0] - 0.5).mean()
+    assert d_shrunk < d_plain
+
+
+def test_evidence_shrinkage_save_load(sample, tmp_path):
+    m = NegationFormulaModel(evidence_k=5.0).train(sample)
+    m.save(tmp_path / "s.json")
+    m2 = NegationFormulaModel.load(tmp_path / "s.json")
+    assert m2.evidence_k == 5.0
+    np.testing.assert_allclose(m2.predict(sample), m.predict(sample))

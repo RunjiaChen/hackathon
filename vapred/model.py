@@ -94,7 +94,8 @@ class FormulaModel(Model):
     derive_inputs: tuple[str, ...] = ()  # provided columns that derive() reads
 
     def __init__(self, weights: dict | None = None, center=(0.5, 0.5), spread=(0.15, 0.15),
-                 clip: float = 3.0, n_quantiles: int = 2001, name: str = "formula"):
+                 clip: float = 3.0, n_quantiles: int = 2001, name: str = "formula",
+                 evidence_k: float | None = None):
         self.weights = {t: dict(w) for t, w in (weights or DEFAULT_WEIGHTS).items()}
         missing = set(TARGETS) - set(self.weights)
         if missing:
@@ -104,6 +105,10 @@ class FormulaModel(Model):
         self.clip = clip
         self.n_quantiles = n_quantiles
         self.name = name
+        # Evidence shrinkage: multiply each combined score by n / (n + k), n = number of
+        # NRC-matched words. A speech whose score rests on one or two words is pulled toward the
+        # average; well-evidenced speeches keep theirs. None = off.
+        self.evidence_k = evidence_k
         self.stats_: dict | None = None
 
     @property
@@ -114,7 +119,10 @@ class FormulaModel(Model):
     @property
     def requires(self) -> list[str]:
         """Provided columns X must contain."""
-        return sorted((set(self.features) - set(self.derived)) | set(self.derive_inputs))
+        cols = (set(self.features) - set(self.derived)) | set(self.derive_inputs)
+        if self.evidence_k is not None:
+            cols.add("nrc_hit_count_log")            # ln(1 + number of NRC-matched words)
+        return sorted(cols)
 
     def derive(self, X: pd.DataFrame) -> pd.DataFrame:
         """Add derived columns. Default: none."""
@@ -171,7 +179,11 @@ class FormulaModel(Model):
         for t in TARGETS:
             w = pd.Series(self.weights[t])
             cols.append((self._z(X, list(w.index)) * w).sum(axis=1).to_numpy() / w.abs().sum())
-        return np.column_stack(cols)
+        raw = np.column_stack(cols)
+        if self.evidence_k is not None:
+            n = np.expm1(X["nrc_hit_count_log"].to_numpy(float))
+            raw = raw * (n / (n + self.evidence_k))[:, None]
+        return raw
 
     def _check_columns(self, X: pd.DataFrame) -> None:
         missing = [c for c in self.requires if c not in X.columns]
@@ -187,14 +199,16 @@ class FormulaModel(Model):
         Path(path).write_text(json.dumps({
             "class": type(self).__name__, "name": self.name, "weights": self.weights,
             "center": self.center, "spread": self.spread, "clip": self.clip,
-            "n_quantiles": self.n_quantiles, "extra": self._extra_params(),
+            "n_quantiles": self.n_quantiles, "evidence_k": self.evidence_k,
+            "extra": self._extra_params(),
             "stats": self.stats_}, indent=1))
 
     @classmethod
     def load(cls, path) -> "FormulaModel":
         d = json.loads(Path(path).read_text())
         m = cls(weights=d["weights"], center=d["center"], spread=d["spread"], clip=d["clip"],
-                n_quantiles=d["n_quantiles"], name=d["name"], **d.get("extra", {}))
+                n_quantiles=d["n_quantiles"], name=d["name"], evidence_k=d.get("evidence_k"),
+                **d.get("extra", {}))
         m.stats_ = d["stats"]
         return m
 
