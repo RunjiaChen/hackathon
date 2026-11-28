@@ -131,3 +131,23 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 - **Interjections are also where the LLM is biased** (its prompt tried to keep short reactions moderate). Confirm on the leaderboard.
 
 **Probe plan:** submit `submission_type_tribute_interjections.csv` first (valence change only). Then `submission_type_all_four.csv`, to test whether the procedural rule holds for the real target.
+
+## Speech types, round 2 (2026-11-28)
+
+`experiments/speech_type_eval2.py`. The base is round 1's "all four" (leaderboard 0.43 / 0.40). Pre-declared additions:
+- **stage directions:** applause (valence +1, arousal +1), uproar (valence −1, arousal +1), laughter (arousal +1);
+- **procedural+:** more formulas (même avis, sagesse, retrait, rappel au règlement / Order., I call, without objection, so ordered…);
+- **tribute without condolences.**
+
+**Coverage (test):** applause 0.22%, uproar 0.17%, laughter 0.03%, almost all in assemblee. The senat and English transcripts carry nearly no stage directions in `clean_text`. Procedural+ covers 19.6% (vs 18.5%); uk_commons coverage rises from 0.9% to 3.7%.
+
+| candidate | mean CCC | valence | arousal |
+|---|---|---|---|
+| base (N-flip + FT-3 + 4 types) | 0.368 | 0.455 | 0.282 |
+| + stage directions | 0.369 | 0.455 | 0.283 |
+| procedural+ | 0.370 | 0.457 | 0.283 |
+| tribute without condolences | 0.368 | 0.454 | 0.282 |
+| + stage + procedural+ | **0.371** | **0.457** | **0.285** |
+| + all three | 0.371 | 0.457 | 0.285 |
+
+**Verdict:** round 2 is saturated (+0.003 at best). Stage directions are too rare once the transcripts have been cleaned. Extended procedural patterns help uk_commons arousal a little (0.080 → 0.092). Treating condolences as positive or not makes no difference. The remaining errors aren't in easily named speech types: the next gains have to come from how words are scored (valence shifters, evidence-aware weighting).
