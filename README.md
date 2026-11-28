@@ -62,13 +62,14 @@ python -I experiments/short_text_eval.py runs/fasttext runs/w2v vapred/eval_data
 | N-flip + **word2vec** + 4 types | 0.44 | 0.41 |
 | **+ short-text features (S3)** | **0.44** | **0.44** |
 | S3 with arousal centred at 0.35 | 0.44 | 0.24 |
+| S3 + confrontation / second-person / stance features | 0.44 | 0.44 |
 
 The other session's probes: evidence shrinkage of the *whole* score lowered valence; formal-address-as-calm didn't help; lexicon-only arousal (`nrc_A_mean`) scored 0.13. The top team reports about 0.75–0.8.
 
 ## Insights for whoever continues
 
 **About the LLM labels (evaluation proxy):**
-- **Valence ranking: a good guide,** but it overstates gains from lexicon/embedding changes by roughly half (e.g. offline +0.025 → leaderboard +0.00 for short-text evidence weighting).
+- **Valence ranking: a good guide early on, now unreliable for small changes.** Leaderboard valence has stayed at 0.44 since word2vec, while offline valence rose 0.464 → 0.489 → 0.508 (short-text and confrontation features). It overstates gains from lexicon/embedding changes by roughly half (e.g. offline +0.025 → leaderboard +0.00 for short-text evidence weighting).
 - **Arousal ranking: an unreliable guide** in both directions. fastText-only scored 0.16 offline and 0.37 real; the arousal reaction feature looked good only offline.
 - **Scale (mean and spread): wrong for the real target.** The LLM's arousal averages 0.31 because of the band definitions in *our own prompt*. The real arousal average is **above 0.5**: moving our centre down to 0.35 dropped arousal 0.44 → 0.24. Never take output scale from the LLM.
 - The LLM is biased exactly where its prompt imposed rules (short reactions kept moderate, procedural lines calm).
