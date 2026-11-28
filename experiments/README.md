@@ -392,3 +392,18 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 - **The stance flip does almost nothing** (+0.003 on the 6.7% of speeches with a stance word): the same "word-level re-weighting barely moves long speeches" lesson as the contrast rule.
 - **On the leaderboard,** expect about half the offline valence gain (around +0.01), given the LLM's usual overstatement.
 - Probe file: `runs/fasttext/submissions/submission_s3_f1_f2_f3.csv`.
+
+## Reliability weighting (classical test theory), 2026-11-28
+
+`experiments/reliability_eval.py`. Each S3 feature, signed and standardised as in S3, is weighted by its correlation with the mean of the other features of its target (item-rest r), using training speeches only. R1 = max(r, 0); R2 = max(r, 0)/(1 − r²). The weights are perfectly stable across split halves (r = 1.000).
+
+| candidate | mean | V CCC | A CCC |
+|---|---|---|---|
+| **S3 equal ±1 (current best)** | **0.411** | **0.489** | **0.332** |
+| R1 reliability | 0.364 | 0.456 | 0.272 |
+| R2 reliability/(1 − r²) | 0.348 | 0.438 | 0.258 |
+
+**Verdict: clearly worse. The reason is the useful finding.**
+- **Item-rest correlation rewards redundancy, not usefulness.** The six NRC/ctx lexicon features are computed from the same matched words, so they agree with each other and get about 80% of the valence weight. nrc_V_mean_neg alone reaches r = 0.88.
+- **The independent signals look unreliable and get pushed to near zero:** speech types (0.04–0.17), cue words (0.08–0.22), questions (r = −0.21, dropped). Yet those are what carried the leaderboard gains.
+- **Implication:** equal ±1 weights work *because* they give independent kinds of evidence a fair vote. The direction worth testing is the opposite of reliability weighting: **equal weight per evidence group** (scheme 2), which gives the redundant lexicon cluster *less* say.
