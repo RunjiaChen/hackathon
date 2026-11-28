@@ -46,10 +46,27 @@ def ccc(y: np.ndarray, p: np.ndarray) -> float:
     return float(2 * cov / denom) if denom > 0 else float("nan")
 
 
-def ccc_norm(y, p) -> float:
-    """CCC mapped from [-1, 1] to [0, 1] as (CCC + 1) / 2 (assumed form of the competition's
-    "normalised to 0-1"). A constant prediction scores 0.5."""
-    return (ccc(y, p) + 1) / 2
+NORMALISATION = "abs"   # how the competition maps CCC in [-1, 1] to [0, 1]; see ccc_norm
+
+
+def ccc_norm(y, p, how: str | None = None) -> float:
+    """CCC mapped to [0, 1]. The competition's exact mapping is not documented:
+      "abs"   |CCC|            (default; the user's reading of the leaderboard)
+      "shift" (CCC + 1) / 2
+      "clip"  max(CCC, 0)
+    All three rank positively correlated predictions identically. They differ for a constant
+    prediction (0, 0.5, 0) and for anti-correlated ones (|CCC| rewards a perfectly inverted
+    prediction as much as a perfect one). Submitting the all-zeros template once tells them apart.
+    """
+    c = ccc(y, p)
+    how = how or NORMALISATION
+    if how == "abs":
+        return abs(c)
+    if how == "shift":
+        return (c + 1) / 2
+    if how == "clip":
+        return max(c, 0.0)
+    raise ValueError(f"unknown normalisation {how!r}")
 
 
 def _metrics(y: np.ndarray, p: np.ndarray) -> dict:

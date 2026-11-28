@@ -43,7 +43,7 @@ Feature families: surface statistics (~30), French cue words `native_` (37), Eng
 - The `vapred` package: `Scorer` (two CSVs → score), grouped folds, and the feature/model/predictor/ensemble classes.
 
 ## Evaluation metric
-- **Lin's concordance correlation coefficient (CCC), normalised to 0–1**, presumably as (CCC + 1) / 2 and averaged over valence and arousal. A constant prediction scores 0.5. `Scorer` reports this as its headline.
+- **Lin's concordance correlation coefficient (CCC), normalised to 0–1** and presumably averaged over valence and arousal. The normalisation is probably |CCC| (the user's reading); (CCC + 1) / 2 would rank submissions identically. Tell them apart by submitting the all-zeros template once: it scores 0 under |CCC|, 0.5 under (CCC + 1) / 2. Under |CCC| a constant prediction scores 0, and an inverted prediction scores as well as a correct one. `Scorer` reports |CCC| as its headline.
 - CCC = 2·cov / (var_pred + var_true + (mean_pred − mean_true)²). It is **Pearson correlation discounted for any mean shift or spread mismatch**, computed over the whole test set.
 - **Consequences:**
   - Predictions must have the right **mean and spread**, not just the right order. On `eval_data/` (English), raw `nrc_V_mean` gets Pearson +0.24 against the LLM but CCC +0.09 (its sd is 0.046 vs 0.167). Matching mean and sd recovers +0.24.

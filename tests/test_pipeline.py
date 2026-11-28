@@ -88,7 +88,11 @@ def test_scorer_known_value_and_missing():
     expected_v = 2 * np.cov(y, p, bias=True)[0, 1] / (y.var() + p.var() + (y.mean() - p.mean()) ** 2)
     assert r.overall["valence"]["ccc"] == pytest.approx(expected_v)
     assert r.overall["arousal"]["ccc"] == pytest.approx(0.0)      # truth constant -> cov 0
-    assert r.score == pytest.approx(((expected_v + 1) / 2 + 0.5) / 2)
+    assert r.score == pytest.approx((abs(expected_v) + 0.0) / 2)        # default normalisation: |CCC|
+    from vapred.evaluation import ccc_norm
+    assert ccc_norm(y, p, 'shift') == pytest.approx((expected_v + 1) / 2)
+    inv = 2 * p.mean() - p                                            # same mean and sd, inverted order
+    assert ccc_norm(y, inv, 'abs') == pytest.approx(abs(expected_v)) and ccc_norm(y, inv, 'clip') == 0.0
 
 
 def test_ccc_penalises_shift_and_scale():
@@ -128,7 +132,7 @@ def test_predictor_beats_mean_and_clips(df):
     ridge = cross_validate(ridge_all, df, verbose=False)
     truth = df[["id", "valence", "arousal"]]
     s_mean, s_ridge = Scorer().score(mean, truth).score, Scorer().score(ridge, truth).score
-    assert s_mean == pytest.approx(0.5, abs=0.02) and s_ridge > 0.8
+    assert s_mean < 0.05 and s_ridge > 0.6
     assert len(ridge) == len(df) and ridge["id"].is_unique
     assert ridge[["valence", "arousal"]].min().min() >= 0
     assert ridge[["valence", "arousal"]].max().max() <= 1

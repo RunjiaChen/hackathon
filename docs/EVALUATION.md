@@ -29,7 +29,7 @@ CCC is Lin's concordance correlation coefficient:
 
   CCC = 2·cov(y, p) / (var(y) + var(p) + (mean(y) − mean(p))²)
 
-It's computed over the whole file, with population variances. It ranges over [−1, 1]; normalised = (CCC + 1) / 2, so **a constant prediction scores 0.5**. The (CCC + 1) / 2 form is my assumption about "normalised to 0–1". Rankings don't depend on it, but if the organisers clip at 0 instead, change `ccc_norm` in `vapred/evaluation.py`.
+It's computed over the whole file, with population variances. It ranges over [−1, 1]. The competition's mapping to 0–1 isn't documented; `Scorer` uses **|CCC|** by default (set `NORMALISATION` in `vapred/evaluation.py` to `"shift"` for (CCC + 1) / 2 or `"clip"` for max(CCC, 0)). All three rank positively correlated predictions the same. They differ for a constant prediction, which scores 0 under abs/clip and 0.5 under shift, and for anti-correlated predictions, which |CCC| rewards as if they were correct. **Check the sign of `ccc` in the report, not just the score.**
 
 **What CCC rewards (this matters a lot):**
 - CCC = Pearson correlation × a penalty for **mean shift** and **spread mismatch**. CCC equals Pearson only when the predictions have the same mean and standard deviation as the target.
