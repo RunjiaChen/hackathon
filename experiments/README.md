@@ -66,3 +66,40 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 ### Caveats
 - 9 candidates were pre-declared and compared against the LLM labels. That's evaluation, but picking the best of 9 on the same labels flatters the winner slightly.
 - The fastText route is raw-text processing with self-trained vectors (Phase 1). Confirm with the organisers that this, and the v1 French translations, are acceptable.
+
+## Topics as a signal (2026-11-28)
+
+`experiments/topic_eval.py` tests whether *what a speech is about* carries valence/arousal, using the organisers' theme dictionary (`dictionnaire_thematiques_parlement.xlsx`: 10 policy themes × ~45 unambiguous terms; French terms for French speeches, English for English).
+
+**Coverage:** only **24%** of speeches mention any theme term (assemblee/senat ~21%, uk_commons ~27%, us_congress 25%).
+
+**Diagnostic** (test set, by dominant theme; evaluation only):
+
+| theme | n | LLM valence | our valence | LLM arousal | our arousal |
+|---|---|---|---|---|---|
+| Finances publiques | 10,525 | 0.441 | 0.477 | 0.405 | 0.504 |
+| Immigration & asile | 3,267 | 0.447 | 0.474 | 0.434 | 0.542 |
+| Europe & souveraineté | 4,517 | 0.457 | 0.527 | 0.404 | 0.523 |
+| Retraites & social | 7,875 | 0.473 | 0.508 | 0.411 | 0.494 |
+| Économie & emploi | 21,783 | 0.483 | 0.519 | 0.421 | 0.530 |
+| Institutions & démocratie | 19,474 | 0.485 | 0.513 | 0.300 | 0.467 |
+| Climat & énergie | 3,653 | 0.485 | 0.513 | 0.387 | 0.514 |
+| Numérique, IA & info | 2,024 | 0.485 | 0.521 | 0.383 | 0.520 |
+| Santé & crise sanitaire | 7,899 | 0.492 | 0.504 | 0.421 | 0.531 |
+| International & défense | 8,024 | 0.510 | 0.506 | 0.441 | 0.599 |
+| (no theme) | 283,771 | 0.480 | 0.509 | 0.281 | 0.506 |
+
+- **Policy topics barely move valence:** the LLM's theme means span only 0.44–0.51 (sd 0.020), against a per-speech sd of 0.17. Our model already reproduces that spread (sd 0.017). Ranking errors per theme are small (±0.06 percentile).
+- **Arousal differs more** (themed speeches 0.38–0.44 vs 0.28 unthemed), but themed speeches are the longer, substantive ones. That's most likely the LLM's length habit, which the leaderboard has already shown not to reflect the real target.
+
+**Label-free topic priors, tested both ways** (signal: +, remove: −). Corpus = the best model's mean prediction over training speeches mentioning the theme; lexicon = NRC rating of the theme's terms.
+
+| candidate | mean CCC | valence | arousal | valence (themed speeches) |
+|---|---|---|---|---|
+| best (N-flip + FT-3) | **0.332** | **0.422** | 0.242 | **0.417** |
+| + topic (corpus) | 0.332 | 0.413 | 0.252 | 0.377 |
+| − topic (corpus) | 0.313 | 0.408 | 0.218 | 0.365 |
+| + topic (lexicon) | 0.313 | 0.404 | 0.222 | 0.340 |
+| − topic (lexicon) | 0.329 | 0.411 | 0.247 | 0.399 |
+
+**Verdict:** policy topic adds no valence information beyond the words themselves; every topic variant lowers valence. The one possible gain, +0.01 arousal from "+ topic (corpus)", is within what LLM arousal can't be trusted to measure, and is likely length in disguise. Topic features are **not** adopted. Speech *type* (tribute, condolence, procedural, interjection, question) is a more promising "context" signal than policy topic.
