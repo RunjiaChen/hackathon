@@ -371,3 +371,24 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 | C2 contrast valence + arousal | 0.411 | 0.490 | 0.332 | 0.474 |
 
 **Verdict: no meaningful effect** (+0.002 valence on the speeches that contain a contrast word). Most such speeches have many sentences, and re-weighting the words around one contrast barely moves the speech's average or its rank. VADER's gains were on short social-media posts. Not adopted.
+
+## Fixing the systematic failures: confrontation and stance (2026-11-28)
+
+`experiments/confront_stance_eval.py`, targeting the top failure sources from `failure_tags.py`:
+- **F1 confront flag:** second person (vous/votre/vos | you/your) + "?" or "!" + ≤ 30 words → valence −1, arousal +1. Covers 1.7% of test, almost all French: Hansard and the Congressional Record address members in the third person ("the hon. Gentleman"), so English has 0.1–0.3%.
+- **F2 second-person density:** the organisers' `en_pronoun_you_density` → valence −1, arousal +1.
+- **F3 stance flip:** in the word2vec average, negative words within 3 tokens after a stance word (contre, lutter, combattre… | against, condemn, fight, prevent…) are flipped around neutral.
+
+| candidate | mean | V CCC | A CCC | V on confront rows | V on stance rows |
+|---|---|---|---|---|---|
+| S3 (current best) | 0.411 | 0.489 | 0.332 | 0.261 | 0.447 |
+| F1 confront flag | 0.416 | 0.497 | 0.334 | 0.341 | 0.448 |
+| F2 second-person density | 0.420 | 0.502 | 0.338 | 0.322 | 0.454 |
+| F3 stance flip | 0.411 | 0.490 | 0.332 | 0.261 | 0.450 |
+| F1 + F3 | 0.416 | 0.497 | 0.334 | 0.341 | 0.450 |
+| **F1 + F2 + F3** | **0.423** | **0.508** | **0.339** | 0.360 | 0.457 |
+
+- **Second-person address is a real, cheap signal:** F1 + F2 lift valence by +0.019 overall, and by +0.10 on the confrontational rows themselves.
+- **The stance flip does almost nothing** (+0.003 on the 6.7% of speeches with a stance word): the same "word-level re-weighting barely moves long speeches" lesson as the contrast rule.
+- **On the leaderboard,** expect about half the offline valence gain (around +0.01), given the LLM's usual overstatement.
+- Probe file: `runs/fasttext/submissions/submission_s3_f1_f2_f3.csv`.
