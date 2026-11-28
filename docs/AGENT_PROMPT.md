@@ -28,7 +28,7 @@ Speeches come from four sources:
    - the raw speech text;
    - the **NRC VAD lexicon**: human-rated valence, arousal and dominance scores per English word, from the National Research Council Canada.
 5. **The organisers say this is "not an NLP task"** (not a natural-language-processing problem). Read it as: the language processing has been done for us in the provided features, and the job is to build a sensible score from them.
-6. **Everything runs locally on my Mac** (16 GB RAM, 12 cores, only ~29 GB free disk). There is no cluster or remote machine.
+6. **Everything runs locally on my Mac** (16 GB RAM, 12 cores, only ~29 GB free disk).
    - **Never load the big CSVs whole** (it crashes the Mac): stream them with `pd.read_csv(..., chunksize=...)`, read only the columns you need (`usecols`), or read headers and first rows.
    - Convert once, in chunks, to parquet with float32 columns, and read column subsets from then on.
    - Watch the disk: don't write several full-size copies of the data.
