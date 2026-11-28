@@ -256,3 +256,36 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 **Verdict: no gain; not adopted.**
 - All three variants are slightly worse, short texts included.
 - The context a speech shares with its neighbours (topic, a heated stretch of debate) seems to be already captured by its own words and type flags. A neighbour's score mostly adds the neighbour's own noise.
+
+## Distant supervision from recorded reactions (2026-11-28)
+
+`experiments/reaction_eval.py`. Rows are in debate order, so a reaction row (approval: très bien / bravo / applause; protest: c'est faux / mais non / uproar; or any ≤ 6-word exclamation) is attached to the > 6-word speech it answers (up to 3 rows back, same sitting, training rows only).
+- **Labels:** valence = approval (1) vs protest (0); arousal = drew a short exclamation (1) or not (0).
+- **Learner:** logistic regression on the translation-based provided features (nrc, ctx, en, GloVe), so it can score English speeches too.
+
+**Labels:**
+- valence: 10,191 speeches (63% approval), 90% French;
+- arousal: 756,344 speeches, 4% positive.
+
+**How predictable reactions are,** on held-out sittings (AUC: 0.5 = random, 1 = perfect):
+
+| | overall | assemblee | senat | uk_commons | us_congress |
+|---|---|---|---|---|---|
+| valence (approval vs protest) | 0.605 | 0.524 | 0.544 | 0.472 | 0.536 |
+| arousal (drew an exclamation) | 0.784 | 0.595 | 0.561 | 0.498 | — |
+
+- **Within each source, reactions are close to unpredictable from the speech's features.** The overall AUCs come mostly from differences *between* sources: French chambers interject, English ones barely do.
+- **Whether a speech draws applause or protest depends mostly on who is speaking** (government vs opposition), not on its tone. So reactions are a weak stand-in for valence.
+
+| candidate | mean | valence | arousal | A us_congress |
+|---|---|---|---|---|
+| S3 (current best) | 0.411 | **0.489** | 0.332 | 0.233 |
+| S3 + react_V | 0.408 | 0.485 | 0.332 | 0.233 |
+| **S3 + react_A** | **0.419** | 0.489 | **0.349** | 0.288 |
+| S3 + react_V + react_A | 0.417 | 0.485 | 0.349 | 0.288 |
+| reaction model alone | 0.051 | −0.039 | 0.141 | 0.316 |
+
+**Verdict:**
+- **The valence reaction model hurts; not adopted.**
+- **The arousal reaction feature gains +0.017 offline,** all in us_congress (French arousal drops). Since the model mainly learned source differences, and LLM arousal is a weak guide, treat this as unconfirmed. Probe file: `runs/fasttext/submissions/submission_reaction_s3_plus_react_a.csv`.
+- **Overall:** the recorded reactions don't give a usable speech-level training signal for tone.
