@@ -455,3 +455,41 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 - **English arousal improves most** (SB1 0.270 → 0.373), but part of it is length. CNN arousal correlates 0.59 with log length (max-pooling over longer texts gives higher outputs), the same length habit as the LLM (0.73). After removing length from both, CNN vs LLM is still r = 0.41.
 - **The explainable Ridge adds nothing on top of SB1.**
 - Probe file: `runs/fasttext/submissions/submission_sb1_plus_emobank_cnn_group.csv` (and `submission_s3_sb1.csv` without EmoBank).
+
+## EmoBank in the provided format + interpretable supervised models (2026-11-29)
+
+**`experiments/emobank_format.py`** converts EmoBank into the same format as `x_train_final.csv`: the same 218 columns in the same order, plus `valence` and `arousal` = (rating − 1)/4 in 0–1, and `split`. Output: `~/Desktop/hackathon/emobank/emobank_formatted.csv`, outside the repo.
+- **164 of 214 features recomputed** from the organisers' published formulas. GloVe is left blank: it needs pretrained vectors.
+- **Approximated:** the organisers' cue word lists aren't published, so ~43 list-based features use our own lists.
+- **Fidelity check** against the organisers' own values on 600 English training speeches: median r = 0.95; 99 of 152 features above 0.9; the 11 below 0.5 are all list-based.
+- **EmoBank labels on 0–1:** valence mean 0.49 (sd 0.09), arousal 0.51 (sd 0.07): centred near 0.5 with a narrow spread.
+
+**`experiments/emobank_nn.py`:** models on the 99 high-fidelity features (r ≥ 0.9). Interpretation = permutation importance on EmoBank test plus effect direction; for the additive KAN, its learned per-feature curves.
+
+| model | parameters | EmoBank test V r | A r | transfer: Pearson vs LLM, V / A |
+|---|---|---|---|---|
+| Ridge | — | 0.486 | 0.357 | 0.359 / 0.421 |
+| **MLP 99 → 198 → 198 → 2** | 59.6k | **0.549** | **0.385** | **0.386** / 0.366 |
+| KAN 99 → 198 → 2 | 180.6k | 0.549 | 0.336 | 0.371 / 0.420 |
+| additive KAN 99 → 2 | 1.8k | 0.513 | 0.358 | 0.373 / 0.370 |
+
+**Do the learned weights make sense?**
+
+**Valence: yes.** All four models agree on direction, and the features are emotional ones:
+- `nrc_V_min` (+): *the most negative word* drives valence, which is negativity bias. Additive KAN curve: steep below average, flat above it.
+- `nrc_V_mean` (+).
+- `nrc_V_max` (+): only *above* average, a threshold effect. A strongly positive word lifts the sentence; a mildly positive one doesn't.
+- Negation scope (−); negative high-arousal words (anger/fear, −); extreme negative words (−).
+- A few genre artefacts too (punctuation share, non-ASCII characters).
+
+**Arousal: mostly no.** The top features are writing style, reflecting EmoBank's genres (news vs fiction vs blogs), not emotion:
+- period density (−), commas (−), quotation marks (−), punctuation share (+), non-ASCII (+);
+- length features, where Ridge splits weight between near-duplicate length columns.
+
+Only `nrc_A_max` (+, the most arousing word) is clearly emotional.
+
+**Non-linearity:** helps valence (MLP and wide KAN 0.549 vs Ridge 0.486). The additive KAN keeps most of that (0.513) while staying fully readable.
+
+**Transfer is weaker than our label-free models.** Pearson vs LLM is 0.36–0.39 for valence, against 0.50–0.55 for S3/SB1. The features measure EmoBank-style emotion, and the arousal model learned genre style that parliament doesn't share.
+
+**Scale note:** on EmoBank's own human-rated scale the predictions centre at about 0.50 with spread about 0.05. That's a principled, label-free output scale (from human ratings, not the leaderboard or the LLM), and it resembles the "average about 0.5, narrow spread" family that fitted the leaderboard's arousal probes.
