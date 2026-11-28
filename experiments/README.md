@@ -239,3 +239,20 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 **Verdict: no gain; not adopted.**
 - Inside S3, valence is flat (+0.001 to +0.003). Negation is already handled by the N-flip correction, and a joined phrase moves a speech's average only slightly.
 - Arousal drops a little, and standalone scores get worse. The extra training epochs shift every vector, not just the new phrases.
+
+## Neighbour context (2026-11-28)
+
+`experiments/neighbour_eval.py`. Rows are stored in debate order (93% of consecutive train ids, 89% of test ids, share date and source), and interjections sit between the parts of the speech they interrupt. Feature: the mean of the current best model's (S3) own predictions over the rows at id ±1, ±2 in the same sitting. That's computed within each split, with no labels; 95–97% of rows have a neighbour.
+
+- **Context does carry signal:** the LLM's own labels correlate with their neighbours' at valence 0.20 and arousal 0.30. Our S3 scores correlate with their neighbours' at 0.14 and 0.29.
+
+| candidate | mean | valence | arousal | V 1–5 words | A 1–5 words |
+|---|---|---|---|---|---|
+| **S3 (current best)** | **0.411** | **0.489** | **0.332** | 0.618 | 0.280 |
+| N1 + neighbour V and A | 0.407 | 0.487 | 0.328 | 0.610 | 0.280 |
+| N2 + neighbour A only | 0.408 | 0.489 | 0.328 | 0.618 | 0.280 |
+| N3 + neighbour A, neighbour V for > 6 words | 0.407 | 0.487 | 0.328 | 0.611 | 0.280 |
+
+**Verdict: no gain; not adopted.**
+- All three variants are slightly worse, short texts included.
+- The context a speech shares with its neighbours (topic, a heated stretch of debate) seems to be already captured by its own words and type flags. A neighbour's score mostly adds the neighbour's own noise.
