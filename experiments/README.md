@@ -307,3 +307,25 @@ Arousal per source for N-flip + FT-3: assemblee 0.388, senat 0.388, uk_commons 0
 **Verdict: no gain.**
 - The GloVe projection mostly re-creates the NRC lexicon averages, and those rank poorly (on the leaderboard, `nrc_A_mean` alone scored 0.13 arousal).
 - So the organisers' 0.6 isn't explained by a label-free GloVe → NRC mapping. A learned weighting of the 214 provided features is the most plausible route to 0.6, and learning weights needs speech-level labels.
+
+## Gradient boosting without labels: co-training on confident pseudo-labels (2026-11-28)
+
+`experiments/cotrain_gbm_eval.py`. Per target, a *lexicon view* (NRC features, word2vec score) and a *form view* (speech types, cue words, punctuation, short-exclamation flag) are scored by the fixed formula.
+- **Pseudo-labels** (training speeches only): positive if both views put a speech in their top 20%, negative if both put it in their bottom 20%.
+- **Views agree only weakly:** rank correlation 0.26 for valence, 0.17 for arousal.
+- **Confident labels:** valence 48k positive / 16k negative (7% of speeches); arousal 50k / 67k (13%).
+- **LightGBM inputs:** B1 = all 214 provided columns; B2 = 189 provided columns, with every column used to build the labels removed.
+
+The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Confident extremes are far apart, so the trees mostly learn where the extremes lie, not the ordering in the middle.
+
+| candidate | mean | V CCC | V Pearson | A CCC | A Pearson |
+|---|---|---|---|---|---|
+| B1 alone (provided features only) | 0.358 | 0.421 | 0.433 | 0.295 | 0.515 |
+| **B2 alone (provided features only)** | 0.385 | 0.448 | 0.458 | 0.322 | 0.559 |
+| **S3 (current best)** | **0.411** | **0.489** | 0.503 | 0.332 | 0.562 |
+| S3 + B1 | 0.406 | 0.485 | 0.499 | 0.326 | 0.553 |
+| S3 + B2 | 0.409 | 0.484 | 0.499 | 0.334 | 0.566 |
+
+- **B2 is the strongest model so far that uses only the organisers' features at prediction time:** valence 0.448 vs N-flip's 0.382 against the LLM. So a *learned* weighting of the provided columns clearly beats hand-set ±1 weights, which is consistent with the organisers' 0.6 hint.
+- **But it adds nothing on top of S3:** it learned what S3's own views already know. Not adopted for S3.
+- Probe file if you want to check the provided-features-only potential on the leaderboard: `runs/fasttext/submissions/submission_cotrain_b2_alone.csv`. Expect valence around 0.41 (the LLM has overstated valence gains by roughly half), so below S3.
