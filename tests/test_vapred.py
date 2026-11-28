@@ -8,15 +8,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from vapred import DEFAULT_WEIGHTS, Evaluator, FormulaModel, Model, ccc  # noqa: E402
+from vapred import (DEFAULT_WEIGHTS, Evaluator, FormulaModel, Model,  # noqa: E402
+                    NegationFormulaModel, ccc, negation_weights)
 
-EVAL = ROOT / "eval_data"
+TRAIN = ROOT / "vapred" / "data" / "x_train_final.csv"     # git-ignored; tests skip without it
 
 
 @pytest.fixture(scope="module")
 def sample():
-    return pd.concat([pd.read_csv(EVAL / f"train_labeled_{l}.csv") for l in ("en", "fr")],
-                     ignore_index=True)
+    if not TRAIN.exists():
+        pytest.skip(f"{TRAIN} not present")
+    return pd.read_csv(TRAIN, nrows=5000)
 
 
 # ---------------------------------------------------------------------------------- evaluator
@@ -121,3 +123,60 @@ def test_contributions(sample):
     m = FormulaModel().train(sample)
     c = m.contributions(sample.iloc[:3], "valence")
     assert list(c.columns) == list(DEFAULT_WEIGHTS["valence"])
+
+
+# ----------------------------------------------------------------------------------- negation
+def _neg_row(**kw):
+    base = {"nrc_V_mean": 0.6, "nrc_V_fraction_above_060": 0.3, "nrc_V_fraction_below_040": 0.1,
+            "ctx_negation_scope_hit_fraction": 0.2, "ctx_negation_scope_valence_mean": 0.8,
+            "ctx_negation_scope_positive_fraction": 0.15, "ctx_negation_scope_negative_fraction": 0.02}
+    base.update(kw)
+    return pd.DataFrame([base])
+
+
+def test_negation_derive_formula():
+    X = _neg_row()
+    f = NegationFormulaModel(negation="flip").derive(X).iloc[0]
+    n = NegationFormulaModel(negation="neutral").derive(X).iloc[0]
+    # flip: mean moves by -2·h·(v̄n-0.5) = -2·0.2·0.3 = -0.12; neutral: half of that
+    assert f["nrc_V_mean_neg"] == pytest.approx(0.48)
+    assert n["nrc_V_mean_neg"] == pytest.approx(0.54)
+    assert f["nrc_V_fraction_above_060_neg"] == pytest.approx(0.3 - 0.15 + 0.02)
+    assert f["nrc_V_fraction_below_040_neg"] == pytest.approx(0.1 - 0.02 + 0.15)
+    assert n["nrc_V_fraction_above_060_neg"] == pytest.approx(0.15)
+    assert n["nrc_V_fraction_below_040_neg"] == pytest.approx(0.08)
+
+
+def test_negation_no_scope_changes_nothing():
+    X = _neg_row(ctx_negation_scope_hit_fraction=0.0, ctx_negation_scope_valence_mean=0.5,
+                 ctx_negation_scope_positive_fraction=0.0, ctx_negation_scope_negative_fraction=0.0)
+    d = NegationFormulaModel().derive(X).iloc[0]
+    assert d["nrc_V_mean_neg"] == pytest.approx(0.6)
+    assert d["nrc_V_fraction_above_060_neg"] == pytest.approx(0.3)
+
+
+def test_negation_model_arousal_matches_l1(sample):
+    l1 = FormulaModel({t: {f: float(np.sign(w)) for f, w in ws.items()}
+                       for t, ws in DEFAULT_WEIGHTS.items()}).train(sample)
+    neg = NegationFormulaModel().train(sample)
+    np.testing.assert_allclose(neg.predict(sample)[:, 1], l1.predict(sample)[:, 1])
+    assert "nrc_V_mean_neg" in neg.features and "nrc_V_mean_neg" not in neg.requires
+    assert set(negation_weights()["arousal"]) == set(DEFAULT_WEIGHTS["arousal"])
+
+
+def test_negated_positive_lowers_valence(sample):
+    m = NegationFormulaModel().train(sample)
+    row = sample.iloc[[0]].copy()
+    more = row.copy()
+    more["ctx_negation_scope_hit_fraction"] += 0.2
+    more["ctx_negation_scope_valence_mean"] = 0.85
+    more["ctx_negation_scope_positive_fraction"] += 0.2
+    assert m.predict(more)[0, 0] < m.predict(row)[0, 0]
+
+
+def test_negation_save_load(sample, tmp_path):
+    m = NegationFormulaModel(negation="neutral").train(sample)
+    m.save(tmp_path / "n.json")
+    m2 = NegationFormulaModel.load(tmp_path / "n.json")
+    assert m2.negation == "neutral"
+    np.testing.assert_allclose(m2.predict(sample), m.predict(sample))

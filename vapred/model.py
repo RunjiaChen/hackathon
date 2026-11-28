@@ -85,7 +85,13 @@ class FormulaModel(Model):
 
     Levels: 0A-L0 = one feature with weight 1; 0A-L1 = the same weights, all ±1; 0A-L2 = the
     hand-set weights above.
+
+    Subclasses can build extra columns from the provided ones by overriding `derive` and listing
+    them in `derived` (and the columns they read in `derive_inputs`).
     """
+
+    derived: tuple[str, ...] = ()        # columns created by derive(), not read from X
+    derive_inputs: tuple[str, ...] = ()  # provided columns that derive() reads
 
     def __init__(self, weights: dict | None = None, center=(0.5, 0.5), spread=(0.15, 0.15),
                  clip: float = 3.0, n_quantiles: int = 2001, name: str = "formula"):
@@ -101,14 +107,28 @@ class FormulaModel(Model):
         self.stats_: dict | None = None
 
     @property
-    def requires(self) -> list[str]:
+    def features(self) -> list[str]:
+        """Columns the formula weights (provided or derived)."""
         return sorted({f for t in TARGETS for f in self.weights[t]})
+
+    @property
+    def requires(self) -> list[str]:
+        """Provided columns X must contain."""
+        return sorted((set(self.features) - set(self.derived)) | set(self.derive_inputs))
+
+    def derive(self, X: pd.DataFrame) -> pd.DataFrame:
+        """Add derived columns. Default: none."""
+        return X
+
+    def _prepare(self, X: pd.DataFrame) -> pd.DataFrame:
+        self._check_columns(X)
+        return self.derive(X)
 
     # ------------------------------------------------------------------------------------ train
     def train(self, X: pd.DataFrame) -> "FormulaModel":
         """Measure feature means/sds and the distribution of each combined score. No labels."""
-        self._check_columns(X)
-        cols = self.requires
+        X = self._prepare(X)
+        cols = self.features
         mean = X[cols].mean()
         sd = X[cols].std(ddof=0).replace(0, 1.0)     # a constant column contributes nothing
         self.stats_ = {"mean": mean.to_dict(), "sd": sd.to_dict()}
@@ -122,8 +142,7 @@ class FormulaModel(Model):
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         if self.stats_ is None:
             raise RuntimeError("call train(X_train) first: the formula needs feature means and sds")
-        self._check_columns(X)
-        raw = self._raw(X)
+        raw = self._raw(self._prepare(X))
         out = np.empty_like(raw)
         for j, t in enumerate(TARGETS):
             q = np.asarray(self.stats_["quantiles"][t])
@@ -138,7 +157,7 @@ class FormulaModel(Model):
 
     def contributions(self, X: pd.DataFrame, target: str = "valence") -> pd.DataFrame:
         """w_f · z_f per feature and row, before the output scale. For the demo and sign checks."""
-        Z = self._z(X, list(self.weights[target]))
+        Z = self._z(self._prepare(X), list(self.weights[target]))
         return Z * pd.Series(self.weights[target])
 
     # -------------------------------------------------------------------------------- internals
@@ -160,15 +179,85 @@ class FormulaModel(Model):
             raise KeyError(f"X is missing columns {missing}")
 
     # ------------------------------------------------------------------------------ persistence
+    def _extra_params(self) -> dict:
+        """Constructor arguments a subclass adds; saved alongside the base ones."""
+        return {}
+
     def save(self, path) -> None:
         Path(path).write_text(json.dumps({
-            "name": self.name, "weights": self.weights, "center": self.center,
-            "spread": self.spread, "clip": self.clip, "n_quantiles": self.n_quantiles,
+            "class": type(self).__name__, "name": self.name, "weights": self.weights,
+            "center": self.center, "spread": self.spread, "clip": self.clip,
+            "n_quantiles": self.n_quantiles, "extra": self._extra_params(),
             "stats": self.stats_}, indent=1))
 
     @classmethod
     def load(cls, path) -> "FormulaModel":
         d = json.loads(Path(path).read_text())
-        m = cls(d["weights"], d["center"], d["spread"], d["clip"], d["n_quantiles"], d["name"])
+        m = cls(weights=d["weights"], center=d["center"], spread=d["spread"], clip=d["clip"],
+                n_quantiles=d["n_quantiles"], name=d["name"], **d.get("extra", {}))
         m.stats_ = d["stats"]
         return m
+
+
+# ------------------------------------------------------------------------------------ negation
+NEGATION_INPUTS = (
+    "nrc_V_mean", "nrc_V_fraction_above_060", "nrc_V_fraction_below_040",
+    "ctx_negation_scope_hit_fraction",       # h: share of NRC hits within 4 tokens after a negation
+    "ctx_negation_scope_valence_mean",       # v̄n: their mean valence (0.5 if none)
+    "ctx_negation_scope_positive_fraction",  # share of NRC hits that are V>0.6 and negated
+    "ctx_negation_scope_negative_fraction",  # share of NRC hits that are V<0.4 and negated
+)
+_NEG_SWAP = {"nrc_V_mean": "nrc_V_mean_neg",
+             "nrc_V_fraction_above_060": "nrc_V_fraction_above_060_neg",
+             "nrc_V_fraction_below_040": "nrc_V_fraction_below_040_neg"}
+
+
+def negation_weights() -> dict:
+    """0A-L1 weights (signs of DEFAULT_WEIGHTS, all ±1) with the three lexicon valence features
+    replaced by their negation-corrected versions. Arousal is unchanged."""
+    w = {t: {f: float(np.sign(v)) for f, v in ws.items()} for t, ws in DEFAULT_WEIGHTS.items()}
+    w["valence"] = {_NEG_SWAP.get(f, f): v for f, v in w["valence"].items()}
+    return w
+
+
+class NegationFormulaModel(FormulaModel):
+    """FormulaModel whose lexicon valence accounts for negation ("not good", "pas efficace").
+
+    The provided NRC features average every matched word, including words right after "not".
+    The ctx_negation_scope_* features say how many matched words were negated (h, a share of all
+    matched words, the same denominator as nrc_V_mean) and their mean valence v̄n. Re-scoring
+    each negated word as v -> 0.5 - λ(v - 0.5) changes the mean exactly by -(1+λ)·h·(v̄n - 0.5):
+
+      negation="flip"     λ = 1: "not good" counts like "bad" (polarity reversed)
+      negation="neutral"  λ = 0: "not good" counts as neutral (polarity removed)
+
+    The shares of clearly positive (>0.6) / negative (<0.4) words are corrected the same way:
+    negated positives leave the positive share (and, with flip, join the negative share), and
+    vice versa. Works for both languages: French speeches were translated before these features
+    were computed. No labels are used.
+    """
+
+    derived = tuple(_NEG_SWAP.values())
+    derive_inputs = NEGATION_INPUTS
+
+    def __init__(self, weights: dict | None = None, negation: str = "flip", **kw):
+        if negation not in ("flip", "neutral"):
+            raise ValueError("negation must be 'flip' or 'neutral'")
+        self.negation = negation
+        kw.setdefault("name", f"negation_{negation}")
+        super().__init__(weights or negation_weights(), **kw)
+
+    def _extra_params(self) -> dict:
+        return {"negation": self.negation}
+
+    def derive(self, X: pd.DataFrame) -> pd.DataFrame:
+        lam = 1.0 if self.negation == "flip" else 0.0
+        h = X["ctx_negation_scope_hit_fraction"].astype(float)
+        vn = X["ctx_negation_scope_valence_mean"].astype(float)
+        pos = X["ctx_negation_scope_positive_fraction"].astype(float)
+        neg = X["ctx_negation_scope_negative_fraction"].astype(float)
+        return X.assign(
+            nrc_V_mean_neg=(X["nrc_V_mean"] - (1 + lam) * h * (vn - 0.5)).clip(0, 1),
+            nrc_V_fraction_above_060_neg=(X["nrc_V_fraction_above_060"] - pos + lam * neg).clip(0, 1),
+            nrc_V_fraction_below_040_neg=(X["nrc_V_fraction_below_040"] - neg + lam * pos).clip(0, 1),
+        )

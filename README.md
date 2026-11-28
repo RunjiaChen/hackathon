@@ -7,7 +7,7 @@ Current scope: **Phase 0A**, the provided features combined by a fixed formula, 
 ## Code
 
 ```
-vapred/model.py      Model (interface) and FormulaModel (Phase 0A)
+vapred/model.py      Model (interface), FormulaModel and NegationFormulaModel (Phase 0A)
 vapred/evaluator.py  Evaluator: y_true vs y_pred -> mean CCC + diagnostics
 tests/               python -m pytest -q
 eval_data/           100 English + 100 French training rows with LLM labels (evaluation only)
@@ -72,3 +72,26 @@ Trained on all 869,896 training rows; scored against the LLM labels of the 200 `
 - Combining features roughly doubles arousal ordering (Pearson 0.17 → 0.46) over the lexicon mean alone.
 - **Arousal loses most of its CCC to the mean** (bias +0.19): the formula centres arousal at 0.5, while the LLM's labels average ~0.31. That gap can't be closed from the LLM labels under the rules. Whether the *real* target is centred lower is for the leaderboard to say.
 - uk_commons is the weakest source on both targets.
+
+## Negation-aware model (2026-11-28)
+
+`NegationFormulaModel(negation="flip" | "neutral")` is `FormulaModel` with ±1 weights (L1), except that the three lexicon valence features are corrected for negated words. It uses the organisers' `ctx_negation_scope_*` columns: h = share of lexicon-matched words within 4 words after a negation word, and v̄ₙ = their mean valence. Each negated word's valence is re-scored as v → 0.5 − λ(v − 0.5), which changes the speech's mean exactly by −(1 + λ)·h·(v̄ₙ − 0.5):
+- **flip** (λ = 1): "not good" counts like "bad";
+- **neutral** (λ = 0): "not good" counts as neutral.
+
+The shares of clearly positive and clearly negative words are moved accordingly. Arousal is identical to L1. No labels are used, and both languages are covered: French speeches were translated before these columns were computed.
+
+Trained on `x_train`, predicted on `x_test` (372,812 rows), scored against the LLM's test labels (`vapred/eval_data/submission_llm.csv`):
+
+| model | mean CCC | valence CCC | arousal CCC |
+|---|---|---|---|
+| L1 (no negation) | 0.287 | 0.342 | 0.231 |
+| **N-flip** | **0.306** | **0.382** | 0.231 |
+| N-neutral | 0.298 | 0.364 | 0.231 |
+
+- **Flip beats neutral**, and both beat no negation handling.
+- The gain is concentrated where negation is common: on test speeches where at least 10% of lexicon words are negated (45,614 rows), valence CCC rises from **0.03 to 0.26**. Speeches without negation are unchanged (0.380 vs 0.379).
+- **By source:**
+  - French gains most: assemblee 0.332 → 0.391, senat 0.334 → 0.390.
+  - English gains less: uk_commons 0.324 → 0.344, us_congress 0.308 → 0.319.
+- For valence, the LLM labels tracked the leaderboard closely (L1: 0.342 offline, 0.33 on the leaderboard), so a leaderboard valence of about 0.37 is a reasonable expectation for N-flip. Arousal should stay at L1's 0.32.
