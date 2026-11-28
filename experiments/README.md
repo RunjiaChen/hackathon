@@ -359,3 +359,15 @@ The pseudo-labels are trivially separable (held-out AUC 1.000 even for B2). Conf
 - **Better word-level accuracy didn't carry over to speeches.** LightGBM predicts lexicon words better but makes S3 worse (especially arousal, 0.332 → 0.302). Most tokens in a speech aren't lexicon words. On those, trees extrapolate erratically, while Ridge's smooth linear map degrades gracefully.
 - **Emotional-word weighting changes nothing inside S3.** On its own it trades a little valence for a little arousal.
 - **Lesson:** judge word-score changes at speech level. Held-out lexicon accuracy alone is a misleading yardstick.
+
+## VADER-style contrast rule (2026-11-28)
+
+`experiments/contrast_eval.py`. Within each sentence, words before the last contrast word (but / however / yet / nevertheless / nonetheless; mais / cependant / pourtant / toutefois / néanmoins) count 0.5×, words after it 1.5× (VADER's weights, untuned), in the word2vec speech average. 21% of test speeches contain one (uk_commons 33%, French 14–17%).
+
+| inside S3 | mean | V CCC | A CCC | V CCC on contrast speeches |
+|---|---|---|---|---|
+| plain (current) | 0.411 | 0.489 | 0.332 | 0.472 |
+| C1 contrast valence | 0.411 | 0.490 | 0.332 | 0.474 |
+| C2 contrast valence + arousal | 0.411 | 0.490 | 0.332 | 0.474 |
+
+**Verdict: no meaningful effect** (+0.002 valence on the speeches that contain a contrast word). Most such speeches have many sentences, and re-weighting the words around one contrast barely moves the speech's average or its rank. VADER's gains were on short social-media posts. Not adopted.
