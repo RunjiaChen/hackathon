@@ -49,6 +49,32 @@ python -I experiments/short_text_eval.py runs/fasttext runs/w2v vapred/eval_data
 
 **Live demo:** S3 needs the organisers' precomputed columns, so it can only score existing rows. A text-only variant (word scores + speech types, no organisers' columns) matched the full model offline (`experiments/ablation.py`, built with fastText) and is the one to adapt for typed-in sentences.
 
+## Model classes (package `vapred`)
+
+All models share the `Model` interface: `train(X) -> self` (never sees labels) and `predict(X) -> (n, 2)` (valence, arousal in [0, 1]). `X` is a DataFrame of provided columns plus `clean_text` and `source`. Each model's `featurize(X)` adds the text features it needs.
+
+| type | class | what it is |
+|---|---|---|
+| 1 handcrafted | `HandcraftedModel(weighting="feature" \| "group")` | evidence-weighted formula over provided columns (negation-corrected NRC, ctx, cue words, punctuation) plus speech types and the short-exclamation flag (`vapred/text_features.py`); procedural lines get valence 0.5 |
+| 2 embedding | `EmbeddingModel(WordEmbedding)` | self-trained word2vec per language, mapped to NRC word ratings with Ridge; speech score = mean word score |
+| 3 ensemble | `EnsembleModel([HandcraftedModel(), EmbeddingModel(...)], weighting=...)` | one formula over all members' evidence groups. `"feature"` = **S3 (current best)**; `"group"` = SB1 |
+| 4 distilled | `DistilledModel(teacher, WordEmbedding)` | per-language MLP on the mean word2vec vector, trained to reproduce a teacher's scores; text-only, so `predict_text([...])` works in a live demo |
+
+Building blocks: `vapred/lexicon.py` (NRC loading, tokenizer), `vapred/text_features.py` (speech types), `vapred/model.py` (`FormulaModel`, `NegationFormulaModel`, `EvidenceFormulaModel`, `build_weights`).
+
+```python
+from vapred import WordEmbedding, HandcraftedModel, EmbeddingModel, EnsembleModel, DistilledModel
+emb = WordEmbedding.load("runs/w2v", "~/Desktop/hackathon/nrc_vad")     # word2vec models + NRC mapping
+best = EnsembleModel([HandcraftedModel(), EmbeddingModel(emb)], weighting="feature").train(X_train)
+pred = best.predict(X_test)                                             # == submission_w2v_short_s3.csv
+demo = DistilledModel(best, emb).train(X_train)                         # text-only student
+demo.predict_text(["C'est scandaleux !"], source="assemblee")
+```
+
+**Verified equivalence:** `python -I scripts/verify_ensemble.py vapred/data runs/w2v ~/Desktop/hackathon/nrc_vad runs/fasttext/submissions` rebuilds every feature from raw text with these classes (no cached features). It reproduces `submission_w2v_short_s3.csv` (weighting="feature") and `submission_s3_sb1.csv` (weighting="group") with a maximum difference of 1.1e-16.
+
+The `experiments/` scripts are the research history that produced these classes. Results and decisions are in `experiments/README.md`.
+
 ## Leaderboard history (valence / arousal)
 
 | submission | V | A |

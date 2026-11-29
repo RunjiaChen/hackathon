@@ -275,3 +275,66 @@ class NegationFormulaModel(FormulaModel):
             nrc_V_fraction_above_060_neg=(X["nrc_V_fraction_above_060"] - pos + lam * neg).clip(0, 1),
             nrc_V_fraction_below_040_neg=(X["nrc_V_fraction_below_040"] - neg + lam * pos).clip(0, 1),
         )
+
+
+# --------------------------------------------------------------------------- evidence weighting
+LEXICON_COLUMNS = ("nrc_V_mean_neg", "nrc_V_fraction_above_060_neg", "nrc_V_fraction_below_040_neg",
+                   "ctx_extreme_positive_fraction", "ctx_extreme_negative_fraction",
+                   "nrc_A_mean", "nrc_A_fraction_above_060", "ctx_high_arousal_fraction",
+                   "ctx_lexical_emotional_magnitude_mean", "nrc_V_mean_abs_neutral")
+EMBEDDING_COLUMNS = ("w2v_V", "w2v_A")
+
+
+class EvidenceFormulaModel(NegationFormulaModel):
+    """Negation-flip formula whose LEXICON-BASED inputs are shrunk toward their training mean by n / (n + k).
+
+    n = number of NRC-matched words (from nrc_hit_count_log) for the NRC/ctx columns, and the word count
+    (n_words) for the word-embedding scores. A 2-word text keeps ~30% of its lexicon signal, a long speech
+    almost all of it; punctuation, cue-word and speech-type inputs are never shrunk, so they carry short texts.
+    """
+
+    def __init__(self, weights: dict, k: float = 5.0, **kw):
+        kw.setdefault("name", "evidence_formula")
+        super().__init__(weights, negation="flip", **kw)
+        self.k = k
+        self.mu_ = None
+
+    @property
+    def requires(self) -> list[str]:
+        return sorted(set(super().requires) | {"nrc_hit_count_log", "n_words"})
+
+    def derive(self, X: pd.DataFrame) -> pd.DataFrame:
+        X = super().derive(X)
+        if self.mu_ is None:
+            return X
+        X = X.copy()
+        n = np.expm1(X["nrc_hit_count_log"].astype(float))
+        e_lex = n / (n + self.k)
+        w = X["n_words"].astype(float)
+        e_emb = w / (w + self.k)
+        for c in LEXICON_COLUMNS:
+            if c in X and c in self.mu_:
+                X[c] = self.mu_[c] + e_lex * (X[c] - self.mu_[c])
+        for c in EMBEDDING_COLUMNS:
+            if c in X and c in self.mu_:
+                X[c] = self.mu_[c] + e_emb * (X[c] - self.mu_[c])
+        return X
+
+    def train(self, X: pd.DataFrame) -> "EvidenceFormulaModel":
+        Xd = NegationFormulaModel.derive(self, X)
+        self.mu_ = Xd[[c for c in LEXICON_COLUMNS + EMBEDDING_COLUMNS if c in Xd]].mean()
+        return super().train(X)
+
+
+def build_weights(groups: dict, weighting: str = "feature") -> dict:
+    """groups = {target: {group: {feature: sign}}} -> FormulaModel weights.
+    'feature': every feature weight = its sign (±1).  'group': each group's total weight = 1."""
+    if weighting not in ("feature", "group"):
+        raise ValueError("weighting must be 'feature' or 'group'")
+    out = {}
+    for t, gs in groups.items():
+        out[t] = {}
+        for g, fs in gs.items():
+            for f, s in fs.items():
+                out[t][f] = float(np.sign(s)) / (len(fs) if weighting == "group" else 1)
+    return out
