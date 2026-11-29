@@ -546,3 +546,32 @@ Only `nrc_A_max` (+, the most arousing word) is clearly emotional.
 - **A text-only student matches SB1** (0.457 vs 0.458) from nothing but the speech's mean word2vec vector. So almost everything the handcrafted features say is recoverable from word embeddings, and this student is **the live-demo model**: it scores any typed sentence at SB1's level. Weights: `runs/distill/student_mlp{1,2}_{en,fr}.pt`.
 - **Averaging teacher and student adds a little** (+0.008 mean against the LLM). The student smooths some of the teacher's feature-specific noise, as two-view theory predicts. It's small, and the LLM has overstated small valence gains before.
 - Probe files: `runs/fasttext/submissions/submission_distill_teacher_plus_student_mlp1.csv` (and `_student_mlp1.csv` for the text-only model).
+
+## VoxPopuli: vocal arousal as a training signal (pilot, 2026-11-29)
+
+`experiments/voxpopuli_eval.py`. VoxPopuli (European Parliament audio + transcripts, CC0): en/fr validation + one train shard each (about 9.6 GB, outside the repo in `~/Desktop/hackathon/voxpopuli/`).
+- **Data:** 11,738 segments from 750 speakers (≥ 3 segments each, known speaker ID).
+- **Acoustics (numpy):** loudness mean/sd/p90, pitch median/sd (autocorrelation), spectral centroid, speaking rate, each z-scored within speaker. **Vocal arousal** = their equal-weight mean.
+- **Text model:** transcript mean word2vec vector → MLP (100 → 200 → 200 → 1), one per language.
+
+**Findings:**
+- **The acoustic cues don't agree well within speakers:** level cues (loudness p90 +0.34, mean +0.18, pitch median +0.09) go one way; variability cues (loudness sd −0.23, pitch sd −0.22, rate −0.15) go the other. So the equal-weight index is noisy.
+- **Weak but correct-direction relation to transcript cues:** segments with "!" score +0.16 SD, with "?" +0.09 SD (n = 87 and 480).
+- **Text predicts vocal arousal only weakly:** held-out-speaker r = 0.21 (en), 0.22 (fr).
+- **On competition test speeches** the predicted vocal arousal correlates 0.34 with the LLM's arousal (fr 0.39, en 0.26).
+
+| candidate (vs LLM) | mean | A CCC | A Pearson | A English | A French |
+|---|---|---|---|---|---|
+| SB1 | 0.458 | 0.382 | 0.646 | 0.270 | 0.502 |
+| SB1 + vocal-arousal group | 0.461 | 0.386 | 0.655 | 0.266 | 0.505 |
+
+**Verdict (pilot): a real but weak signal, +0.004 arousal, and no help for English.** Likely limits:
+- the crude acoustic index (cues pull in opposite directions; loudness depends on microphone and session, not only the speaker);
+- short segments;
+- only about 12k training segments.
+
+Possible next steps:
+- a vocal-effort index from the coherent level cues only (loudness, pitch level), normalised per session as well as per speaker;
+- many more shards (VoxPopuli has 30 English and 13 French training shards).
+
+Expected gains stay small, because text → voice r is about 0.2.
