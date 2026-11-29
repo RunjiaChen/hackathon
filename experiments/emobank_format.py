@@ -1,6 +1,6 @@
 """Convert EmoBank into the same format as the provided data.
 
-Usage: python -I experiments/emobank_format.py <emobank.csv> <nrc_vad_dir> <x_train_final.csv> <out.csv>
+Usage: python -I experiments/emobank_format.py <emobank.csv> <nrc_vad_dir> <x_train_final.csv> <out.csv> [<glove-wiki-gigaword-50.gz>]
 
 Output columns follow x_train_final.csv (id, clean_text, date, source, then the provided feature columns in the
 same order), plus `valence` and `arousal` = EmoBank's 1-5 ratings mapped to 0-1 as (x - 1) / 4, and `split`.
@@ -10,7 +10,9 @@ Fidelity:
   exact formulas     surface (A), NRC (B, NRC VAD v2.1 rescaled to 0-1), ctx (H), structural F/G columns
   approximated       word-list cue densities in F/G and the NEGATIONS / INTERRUPTIONS / intensifier sets:
                      the organisers' lists are not published, so these use our own short English lists
-  not recomputed     glove_mean_* (needs pretrained GloVe vectors, an outside pretrained model) -> NaN
+  glove_mean_*       recomputed only if the GloVe 6B 50d file is given (mean of the 50-d vectors of lowercase
+                     letter tokens with a known non-zero vector; 0 if none). Verified: reproduces the
+                     organisers' values exactly for 99.7% of English training speeches. Otherwise NaN.
 """
 import math
 import re
@@ -286,23 +288,43 @@ def features(text: str, lex: dict) -> dict:
     return f
 
 
+def load_glove(path) -> dict:
+    import gzip
+    vec = {}
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        first = f.readline().split()
+        if len(first) != 2:                          # no word2vec-style header
+            vec[first[0]] = np.array(first[1:], np.float32)
+        for line in f:
+            p = line.rstrip().split(" ")
+            vec[p[0]] = np.array(p[1:], np.float32)
+    return vec
+
+
+def glove_means(text: str, vec: dict) -> np.ndarray:
+    v = [vec[w] for w in LETTERS.findall(text.lower()) if w in vec and np.any(vec[w])]
+    return np.mean(v, axis=0) if v else np.zeros(50, np.float32)
+
+
 def main():
     emo_path, nrc, xtrain, out = map(Path, sys.argv[1:5])
+    glove_path = Path(sys.argv[5]) if len(sys.argv) > 5 else None
     emo = pd.read_csv(emo_path).dropna(subset=["text"]).reset_index(drop=True)
     cols = list(pd.read_csv(xtrain, nrows=0).columns)
     lex = nrc_v21(nrc)
     F = pd.DataFrame([features(t, lex) for t in emo["text"]])
-    df = pd.DataFrame({"id": emo["id"], "clean_text": emo["text"], "date": np.nan, "source": "emobank"})
-    for c in cols[4:]:
-        df[c] = F[c] if c in F else np.nan  # noqa
+    if glove_path:
+        vec = load_glove(glove_path)
+        Gm = np.vstack([glove_means(t, vec) for t in emo["text"]])
+        F = pd.concat([F, pd.DataFrame(Gm, columns=[f"glove_mean_{i:02d}" for i in range(50)])], axis=1)
+    base = pd.DataFrame({"id": emo["id"], "clean_text": emo["text"], "date": np.nan, "source": "emobank"})
+    df = pd.concat([base, pd.DataFrame({c: (F[c] if c in F else np.nan) for c in cols[4:]})], axis=1)
     missing = [c for c in cols[4:] if c not in F]
-    df["valence"] = ((emo["V"] - 1) / 4).round(4)
-    df["arousal"] = ((emo["A"] - 1) / 4).round(4)
-    df["split"] = emo["split"]
+    df = df.assign(valence=((emo["V"] - 1) / 4).round(4), arousal=((emo["A"] - 1) / 4).round(4), split=emo["split"])
     df.to_csv(out, index=False)
     print(f"wrote {out}: {len(df):,} sentences, {len(cols)} provided columns + valence/arousal/split")
     print(f"recomputed {len(cols) - 4 - len(missing)} of {len(cols) - 4} features; not recomputed: "
-          f"{len(missing)} ({', '.join(sorted({m.rsplit('_', 1)[0] for m in missing}))}...)")
+          f"{len(missing)}" + (f" ({', '.join(sorted({m.rsplit('_', 1)[0] for m in missing}))}...)" if missing else ""))
     print(df[["valence", "arousal"]].describe().round(3).to_string())
 
 

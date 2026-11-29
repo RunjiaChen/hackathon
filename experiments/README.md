@@ -493,3 +493,35 @@ Only `nrc_A_max` (+, the most arousing word) is clearly emotional.
 **Transfer is weaker than our label-free models.** Pearson vs LLM is 0.36–0.39 for valence, against 0.50–0.55 for S3/SB1. The features measure EmoBank-style emotion, and the arousal model learned genre style that parliament doesn't share.
 
 **Scale note:** on EmoBank's own human-rated scale the predictions centre at about 0.50 with spread about 0.05. That's a principled, label-free output scale (from human ratings, not the leaderboard or the LLM), and it resembles the "average about 0.5, narrow spread" family that fitted the leaderboard's arousal probes.
+
+### Update: with GloVe and with all features (2026-11-29)
+
+- **GloVe recomputed:** GloVe 6B 50d (`glove-wiki-gigaword-50.gz`, 69 MB, stored outside the repo in `~/Desktop/hackathon/glove/`) with lowercase letter tokens reproduces the organisers' `glove_mean_*` **exactly for 99.7% of English training speeches**. EmoBank now has all 214 features.
+- **KAN corrected** to two hidden layers wider than the input (d → 2d → 2d → 2, densely connected), matching the MLP.
+
+**EmoBank test Pearson (valence / arousal):**
+
+| model | hifi set (149 features incl. 50 GloVe) | all 213 features |
+|---|---|---|
+| Ridge | 0.540 / 0.403 | 0.553 / 0.473 |
+| **MLP d → 2d → 2d → 2** | **0.616** / 0.444 | **0.624 / 0.487** |
+| KAN d → 2d → 2d → 2 | 0.613 / 0.410 | 0.604 / 0.462 |
+| additive KAN | 0.563 / 0.365 | 0.559 / 0.465 |
+
+**Transfer: Pearson vs LLM labels on the 372,812 test speeches (valence / arousal):**
+
+| model | hifi set | all features |
+|---|---|---|
+| Ridge | 0.385 / 0.449 | 0.407 / 0.563 |
+| MLP | 0.392 / 0.457 | 0.417 / **0.588** |
+| KAN | 0.425 / 0.564 | **0.456** / 0.558 |
+| additive KAN | 0.404 / 0.496 | 0.370 / 0.577 |
+| *for reference: SB1 (label-free)* | *0.549 / 0.646* | |
+| *for reference: S3 (label-free)* | *0.503 / 0.562* | |
+
+**What the models learned** (the direction agrees across all 4 models for nearly every top feature):
+- **Valence:** `nrc_V_min` (+, the most negative word: negativity bias), `nrc_V_mean` (+), negation scope (−), and **several GloVe dimensions with consistent signs** (24, 25, 31, 37 +; 02, 28 −). That's a valence direction in GloVe space. GloVe adds +0.07 valence in EmoBank (0.549 → 0.616).
+- **Arousal, all features:** now mostly expressive cues. Exclamation density / presence / position (+), arousal of the negative words (`ctx_arousal_mean_negative` +), the most arousing words (`nrc_A_q90` +), title-case words (−, names and news-style text are calmer).
+- **Arousal, hifi set:** still leans on writing style (full stops −, quotes −, commas −) and length. Ridge's length weights split across near-duplicate columns, and length extrapolates badly from EmoBank's short sentences to long speeches.
+
+**Verdict:** GloVe and the full feature set clearly improve the EmoBank models, and their learned structure is interpretable. Transferred, arousal reaches S3's level (Pearson 0.56–0.59) but stays below SB1 (0.646), and valence stays below both. The 'all' set's cue-list features are approximations on the EmoBank side only.

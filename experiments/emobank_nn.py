@@ -1,14 +1,17 @@
 """Supervised, interpretable models on EmoBank in the provided format; read off what they learned; transfer.
 
-Usage: python -I experiments/emobank_nn.py <emobank_formatted.csv> <data_dir> <llm_submission.csv> <out_dir>
+Usage: python -I experiments/emobank_nn.py <emobank_formatted.csv> <data_dir> <llm_submission.csv> <out_dir> <glove.gz> [hifi|all]
 
-Inputs: the high-fidelity recomputed features (correlation >= 0.9 with the organisers' own values on English
-training speeches; measured in this script on 600 speeches), zero-variance columns dropped. Standardised on
-the EmoBank train split. Targets: valence, arousal in 0-1.
+Inputs (feature set argument):
+  hifi  recomputed features whose values agree with the organisers' at r >= 0.9 on 600 English training
+        speeches (includes the 50 GloVe dimensions, which match exactly)
+  all   all 214 provided feature columns (approximated cue-word lists included)
+Zero-variance columns dropped; standardised on the EmoBank train split. Targets: valence, arousal in 0-1.
 Models (pre-declared):
   ridge        linear reference
   mlp_wide     d -> 2d -> 2d -> 2 (two hidden layers wider than the input), SiLU, dropout, weight decay
-  kan_wide     KAN d -> 2d -> 2 (each edge a learned 1-D function: Gaussian-RBF basis + SiLU base)
+  kan_wide     KAN d -> 2d -> 2d -> 2 (two hidden layers wider than the input; every edge a learned 1-D
+               function: Gaussian-RBF basis + SiLU base; densely connected)
   kan_additive KAN d -> 2: prediction = sum of one learned curve per feature (a GAM), directly readable
 Interpretation: permutation importance on EmoBank test (drop in Pearson when a feature is shuffled) and
 direction (mean change in prediction when the feature moves +1 sd); additive-KAN curve shapes.
@@ -29,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
 from vapred import Evaluator  # noqa: E402
-from emobank_format import features as recompute, nrc_v21  # noqa: E402
+from emobank_format import features as recompute, nrc_v21, load_glove, glove_means  # noqa: E402
 
 torch.manual_seed(0)
 DEV = torch.device("cpu")
@@ -118,7 +121,9 @@ def importance(pred, X, Y, names, rng):
 
 
 def main():
-    emo_path, data, llm_path, out = map(Path, sys.argv[1:5])
+    emo_path, data, llm_path, out, glove_path = map(Path, sys.argv[1:6])
+    fset = sys.argv[6] if len(sys.argv) > 6 else "hifi"
+    out = out / fset
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     E = pd.read_csv(emo_path)
@@ -133,9 +138,14 @@ def main():
     S = pd.concat(rows).head(600)
     lex = nrc_v21(Path.home() / "Desktop/hackathon/nrc_vad")
     R = pd.DataFrame([recompute(t, lex) for t in S.clean_text.fillna("")])
+    vec = load_glove(glove_path)
+    R = pd.concat([R, pd.DataFrame(np.vstack([glove_means(t, vec) for t in S.clean_text.fillna("")]),
+                                   columns=[f"glove_mean_{i:02d}" for i in range(50)])], axis=1)
     fid = {c: np.corrcoef(R[c], S[c])[0, 1] for c in feat_all if R[c].std() > 0 and S[c].std() > 0}
-    feats = [c for c in feat_all if fid.get(c, 0) >= 0.9 and E.loc[E.split == "train", c].std() > 0]
-    print(f"high-fidelity features used: {len(feats)} of {len(feat_all)} recomputed")
+    keep = (lambda c: fid.get(c, 0) >= 0.9) if fset == "hifi" else (lambda c: True)
+    feats = [c for c in feat_all if keep(c) and E.loc[E.split == "train", c].std() > 0]
+    print(f"feature set '{fset}': {len(feats)} of {len(feat_all)} recomputed features used "
+          f"(GloVe dims included: {sum(c.startswith('glove') for c in feats)})")
 
     tr, dv, ts = [(E.split == s).to_numpy() for s in ("train", "dev", "test")]
     mu, sd = E.loc[tr, feats].mean(), E.loc[tr, feats].std().replace(0, 1)
@@ -148,7 +158,7 @@ def main():
     rid = [RidgeCV(alphas=np.logspace(-2, 3, 11)).fit(X[tr | dv], Yz[tr | dv, j]) for j in range(2)]
     models["ridge"] = lambda A: np.column_stack([m.predict(A) for m in rid])
     d = len(feats)
-    for name, net, wd in (("mlp_wide", mlp(d), 1e-3), ("kan_wide", KAN([d, 2 * d, 2]), 1e-4),
+    for name, net, wd in (("mlp_wide", mlp(d), 1e-3), ("kan_wide", KAN([d, 2 * d, 2 * d, 2]), 1e-4),
                           ("kan_additive", KAN([d, 2]), 1e-4)):
         net, ep = fit(net, X[tr], Yz[tr], X[dv], Yz[dv], wd=wd)
         models[name] = torch_predict(net)
