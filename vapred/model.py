@@ -34,6 +34,23 @@ class Model:
         """Return shape (n, 2): column 0 valence, column 1 arousal, each in [0, 1]."""
         raise NotImplementedError
 
+    def featurize(self, X: pd.DataFrame) -> pd.DataFrame:
+        """Add any columns the model computes from raw text. Default: none."""
+        return X
+
+    def save_fitted(self, path) -> None:
+        """Pickle the whole fitted model (statistics, word vectors, lookup tables) for inference-only use."""
+        import pickle
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    @staticmethod
+    def load_fitted(path) -> "Model":
+        import pickle
+        with open(Path(path).expanduser(), "rb") as f:
+            return pickle.load(f)
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.name!r})"
 

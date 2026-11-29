@@ -7,23 +7,27 @@ Predicts per-speech **valence** (negative 0 … positive 1) and **arousal** (cal
 ```bash
 pip install -r requirements.txt
 python -I scripts/infer.py vapred/data/x_test_final.csv --output predictions.csv
+python -I scripts/infer.py vapred/data/x_test_final.csv --num-row 10000 --labels eval_data/y_test.csv   # with CCC
 ```
 
-`scripts/infer.py <input.csv>` trains the best model on the training CSV and writes predictions for `<input.csv>`, which must be in the provided format, in the submission format (`id, valence_chunks_weighted_mean, arousal_chunks_weighted_mean`).
-- Training rows are read with `pd.read_csv(train, nrows=num_row, usecols=...)`; `--num-row` defaults to all rows.
-- With all rows the output reproduces the best leaderboard submission exactly (valence 0.44, arousal 0.44), in about 3 minutes.
-- The training CSV is sorted by source, so a small `--num-row` gives a one-chamber model (the script warns).
+**`scripts/infer.py <input.csv>` only does inference.** It loads the fitted best model from `runs/best_model.pkl` and predicts.
+- The input is read with `pd.read_csv(input, nrows=num_row, usecols=...)`; `--num-row` defaults to all rows.
+- Output is in the submission format: `id, valence_chunks_weighted_mean, arousal_chunks_weighted_mean`.
+- `--labels` optionally prints CCC against a labels file (id + the two target columns).
+- Speed: all 372,812 test speeches in about 1 minute. The output is identical to the best leaderboard submission (valence 0.44, arousal 0.44).
 
-Options: `--train` (default `vapred/data/x_train_final.csv`), `--num-row`, `--input-num-row`, `--output`, `--w2v` (default `runs/w2v`), `--nrc` (default `~/Desktop/hackathon/nrc_vad`).
+**`scripts/fit.py` is run once, to create `runs/best_model.pkl`** (41 MB, about 2 minutes). It reads the training CSV with `pd.read_csv(train, nrows=num_row, usecols=...)` (default: all rows), measures the formula's statistics (no labels are used), and pickles the whole fitted model: statistics, word2vec vectors and word-score tables. So inference needs neither the NRC lexicon nor the word2vec folder.
 
-### Files needed (not in git)
-| what | default location |
-|---|---|
-| organisers' CSVs (`x_train_final.csv`, `x_test_final.csv`) | `vapred/data/` |
-| word2vec checkpoints `w2v_en.model`, `w2v_fr.model` (gensim, trained on training speeches only) | `runs/w2v/` |
-| NRC VAD lexicon: v2.1 (English) and v1 (French translations), from saifmohammad.com | `~/Desktop/hackathon/nrc_vad/v2.1/…`, `…/v1/…` |
+### Files (not in git)
+| what | location | needed by |
+|---|---|---|
+| fitted best model | `runs/best_model.pkl` | `infer.py` |
+| evaluation labels: the first 10,000 test rows (ids 869896–879895, all `assemblee`), LLM labels in submission format | `eval_data/y_test.csv` | `infer.py --labels` |
+| organisers' CSVs (`x_train_final.csv`, `x_test_final.csv`) | `vapred/data/` | both |
+| word2vec checkpoints `w2v_en.model`, `w2v_fr.model` (trained on training speeches only) | `runs/w2v/` | `fit.py` |
+| NRC VAD lexicon: v2.1 (English) and v1 (French translations), from saifmohammad.com | `~/Desktop/hackathon/nrc_vad/` | `fit.py` |
 
-To retrain the word2vec vectors instead of using the checkpoints: `WordEmbedding.train_vectors(train["clean_text"], train["source"], load_nrc(nrc_dir))`. A fresh training run gives slightly different vectors, so predictions won't match the checkpoints bit for bit.
+To retrain the word2vec vectors: `WordEmbedding.train_vectors(train["clean_text"], train["source"], load_nrc(nrc_dir))`. A fresh run gives slightly different vectors.
 
 ## Model classes
 
