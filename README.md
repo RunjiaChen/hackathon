@@ -71,6 +71,8 @@ demo = DistilledModel(best, emb).train(X_train)                         # text-o
 demo.predict_text(["C'est scandaleux !"], source="assemblee")
 ```
 
+**Inference script:** `python -I scripts/infer.py <input.csv> [--num-row N] [--output predictions.csv]` trains the best model on the training CSV, read with `pd.read_csv(train, nrows=num_row, usecols=...)`, and writes predictions for `<input.csv>` in the submission format. With all training rows (no `--num-row`), `scripts/infer.py vapred/data/x_test_final.csv` reproduces `submission_w2v_short_s3.csv` exactly (difference 0), in about 3 minutes. A smaller `--num-row` shifts the predictions; and since the training CSV is sorted by source, small values give a one-chamber model (the script warns).
+
 **Verified equivalence:** `python -I scripts/verify_ensemble.py vapred/data runs/w2v ~/Desktop/hackathon/nrc_vad runs/fasttext/submissions` rebuilds every feature from raw text with these classes (no cached features). It reproduces `submission_w2v_short_s3.csv` (weighting="feature") and `submission_s3_sb1.csv` (weighting="group") with a maximum difference of 1.1e-16.
 
 The `experiments/` scripts are the research history that produced these classes. Results and decisions are in `experiments/README.md`.
