@@ -23,7 +23,7 @@ def tokenize(text: str) -> list[str]:
 
 def load_nrc(nrc_dir) -> dict[str, pd.DataFrame]:
     """{"en": DataFrame[V, A] indexed by word, "fr": ...}, scores in [0, 1]."""
-    nrc = Path(nrc_dir)
+    nrc = Path(nrc_dir).expanduser()
     v2 = pd.read_csv(nrc / "v2.1/NRC-VAD-Lexicon-v2.1/Unigrams/unigrams-NRC-VAD-Lexicon-v2.1.txt",
                      sep="\t", keep_default_na=False)
     v2 = v2.rename(columns={"term": "en", "valence": "V", "arousal": "A", "dominance": "D"})

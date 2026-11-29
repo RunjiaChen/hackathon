@@ -29,7 +29,7 @@ class WordEmbedding:
     @classmethod
     def load(cls, w2v_dir, nrc_dir) -> "WordEmbedding":
         from gensim.models import Word2Vec
-        vec = {l: Word2Vec.load(str(Path(w2v_dir) / f"w2v_{l}.model")).wv for l in LANGS}
+        vec = {l: Word2Vec.load(str(Path(w2v_dir).expanduser() / f"w2v_{l}.model")).wv for l in LANGS}
         return cls(vec, load_nrc(nrc_dir)).fit_mapping()
 
     @classmethod
