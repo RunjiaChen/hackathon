@@ -525,3 +525,24 @@ Only `nrc_A_max` (+, the most arousing word) is clearly emotional.
 - **Arousal, hifi set:** still leans on writing style (full stops −, quotes −, commas −) and length. Ridge's length weights split across near-duplicate columns, and length extrapolates badly from EmoBank's short sentences to long speeches.
 
 **Verdict:** GloVe and the full feature set clearly improve the EmoBank models, and their learned structure is interpretable. Transferred, arousal reaches S3's level (Pearson 0.56–0.59) but stays below SB1 (0.646), and valence stays below both. The 'all' set's cue-list features are approximations on the EmoBank side only.
+
+## Distilling SB1 into a word2vec + MLP student (2026-11-29)
+
+`experiments/distill_eval.py`. The teacher is SB1, a fixed formula (equal weight per evidence group: lexicon, word2vec scores, cue words, form, speech types; plus negation correction, evidence weighting and the procedural rule).
+- **Student input:** each speech's mean word2vec vector (100-d). One student per language, since the vector spaces are separate.
+- **Students:** mlp1 (100 → 200 → 2) and mlp2 (100 → 200 → 200 → 2), trained to reproduce SB1's standardised scores on training speeches.
+- **Training note:** both hit the 40-epoch cap while still improving slightly, so longer training would raise fidelity a bit.
+
+**Fidelity to the teacher on test speeches:** mlp1 r = 0.90 (V) / 0.93 (A); mlp2 r = 0.93 / 0.94.
+
+| candidate (CCC vs LLM) | mean | V | A | V Pearson | A Pearson |
+|---|---|---|---|---|---|
+| SB1 teacher | 0.458 | 0.535 | 0.382 | 0.549 | 0.646 |
+| student mlp1 (text only) | 0.456 | 0.527 | 0.385 | 0.536 | 0.649 |
+| **teacher + student mlp1** | **0.466** | 0.543 | **0.389** | 0.552 | **0.656** |
+| student mlp2 (text only) | 0.457 | 0.535 | 0.379 | 0.544 | 0.642 |
+| teacher + student mlp2 | 0.465 | **0.546** | 0.385 | **0.555** | 0.652 |
+
+- **A text-only student matches SB1** (0.457 vs 0.458) from nothing but the speech's mean word2vec vector. So almost everything the handcrafted features say is recoverable from word embeddings, and this student is **the live-demo model**: it scores any typed sentence at SB1's level. Weights: `runs/distill/student_mlp{1,2}_{en,fr}.pt`.
+- **Averaging teacher and student adds a little** (+0.008 mean against the LLM). The student smooths some of the teacher's feature-specific noise, as two-view theory predicts. It's small, and the LLM has overstated small valence gains before.
+- Probe files: `runs/fasttext/submissions/submission_distill_teacher_plus_student_mlp1.csv` (and `_student_mlp1.csv` for the text-only model).
